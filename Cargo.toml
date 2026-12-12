@@ -1,0 +1,58 @@
+[package]
+name = "pumpkin-codegraph"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.97"
+description = "Unofficial code map of the Pumpkin Minecraft server"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+anyhow = { version = "1.0.105", default-features = false, features = ["std"] }
+clap = { version = "4.6.10", default-features = false, features = [
+    "error-context",
+    "help",
+    "std",
+    "usage",
+] }
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
+heck = { version = "0.5", default-features = false }
+proc-macro2 = { version = "1.0", default-features = false, features = [
+    "span-locations",
+] }
+quote = { version = "1.0", default-features = false }
+serde = { version = "1.0", default-features = false, features = ["derive", "std"] }
+serde_json = { version = "1.0", default-features = false, features = ["std"] }
+syn = { version = "3.0", default-features = false, features = [
+    "clone-impls",
+    "full",
+    "parsing",
+    "printing",
+    "visit",
+] }
+tempfile = { version = "3.27.0", default-features = false }
+toml = { version = "1.2", default-features = false, features = ["parse", "serde"] }
+wit-parser = { version = "0.264.0", default-features = false, features = ["std"] }
+
+[profile.release]
+lto = true
+strip = "debuginfo"
+codegen-units = 1
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+cargo = { level = "deny", priority = -1 }
+nursery = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+
+expect_used = "deny"
+panic = "deny"
+print_stderr = "deny"
+print_stdout = "deny"
+unwrap_used = "deny"
+
+# Line numbers and counts of source files, far below the limits of `u32` and `i32`.
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+assert_is_empty = "allow"
+similar_names = "allow"

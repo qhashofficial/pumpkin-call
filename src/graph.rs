@@ -1,0 +1,176 @@
+//! The graph model and its storage as gzipped JSON.
+//!
+//! Everything is a node with a stable `key` (`event:PlayerInteractEvent`,
+//! `fn:pumpkin_core::net::java::play::JavaClient::handle_use_item`) and a `kind`,
+//! plus typed edges between nodes. Kind-specific attributes live in `data`,
+//! so a new layer adds kinds, not fields.
+
+use std::collections::{BTreeMap, HashMap};
+use std::fs::{self, File};
+use std::io::{BufReader, BufWriter, Write};
+use std::path::Path;
+
+use anyhow::{Context, Result};
+use flate2::Compression;
+use flate2::read::GzDecoder;
+use flate2::write::GzEncoder;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+/// Bumped when the same source gives a different graph, so stored graphs are rebuilt.
+pub const SCHEMA_VERSION: &str = "2";
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Node {
+    pub key: String,
+    pub kind: String,
+    pub name: String,
+    pub file: String,
+    pub line: u32,
+    pub signature: String,
+    pub doc: String,
+    pub data: Map<String, Value>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Edge {
+    pub src: String,
+    pub dst: String,
+    pub kind: String,
+    pub file: String,
+    pub line: u32,
+    pub data: Map<String, Value>,
+}
+
+impl Edge {
+    pub fn new(src: &str, dst: &str, kind: &str, file: &str, line: u32) -> Self {
+        Self {
+            src: src.to_string(),
+            dst: dst.to_string(),
+            kind: kind.to_string(),
+            file: file.to_string(),
+            line,
+            data: Map::new(),
+        }
+    }
+
+    pub fn with(mut self, key: &str, value: impl Into<Value>) -> Self {
+        self.data.insert(key.to_string(), value.into());
+        self
+    }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+pub struct Graph {
+    pub meta: BTreeMap<String, String>,
+    pub nodes: Vec<Node>,
+    pub edges: Vec<Edge>,
+    /// What the index could not read; queries repeat it below their answer.
+    pub warnings: Vec<String>,
+    #[serde(skip)]
+    index: HashMap<String, usize>,
+    #[serde(skip)]
+    out_index: HashMap<String, Vec<usize>>,
+    #[serde(skip)]
+    in_index: HashMap<String, Vec<usize>>,
+}
+
+impl Graph {
+    /// Adds a node unless one with the same key exists. Returns the key.
+    pub fn add(&mut self, node: Node) -> String {
+        let key = node.key.clone();
+        if !self.index.contains_key(&key) {
+            self.index.insert(key.clone(), self.nodes.len());
+            self.nodes.push(node);
+        }
+        key
+    }
+
+    pub fn add_edge(&mut self, edge: Edge) {
+        let i = self.edges.len();
+        self.out_index.entry(edge.src.clone()).or_default().push(i);
+        self.in_index.entry(edge.dst.clone()).or_default().push(i);
+        self.edges.push(edge);
+    }
+
+    pub fn node(&self, key: &str) -> Option<&Node> {
+        self.index.get(key).map(|&i| &self.nodes[i])
+    }
+
+    pub fn node_mut(&mut self, key: &str) -> Option<&mut Node> {
+        self.index.get(key).map(|&i| &mut self.nodes[i])
+    }
+
+    pub fn out_edges<'a>(&'a self, key: &str) -> impl Iterator<Item = &'a Edge> + 'a {
+        let list = self.out_index.get(key).map_or(&[][..], Vec::as_slice);
+        list.iter().map(|&i| &self.edges[i])
+    }
+
+    pub fn in_edges<'a>(&'a self, key: &str) -> impl Iterator<Item = &'a Edge> + 'a {
+        let list = self.in_index.get(key).map_or(&[][..], Vec::as_slice);
+        list.iter().map(|&i| &self.edges[i])
+    }
+
+    /// Drops edges whose ends are missing, then sorts for stable output.
+    pub fn finish(&mut self) {
+        let index = &self.index;
+        self.edges
+            .retain(|e| index.contains_key(&e.src) && index.contains_key(&e.dst));
+        self.edges.sort_by(|a, b| {
+            (&a.kind, &a.src, &a.dst, &a.file, a.line)
+                .cmp(&(&b.kind, &b.src, &b.dst, &b.file, b.line))
+        });
+        self.edges.dedup_by(|a, b| {
+            a.kind == b.kind
+                && a.src == b.src
+                && a.dst == b.dst
+                && a.file == b.file
+                && a.line == b.line
+        });
+        self.nodes
+            .sort_by(|a, b| (&a.kind, &a.key).cmp(&(&b.kind, &b.key)));
+        self.reindex();
+    }
+
+    fn reindex(&mut self) {
+        self.index = self
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(i, n)| (n.key.clone(), i))
+            .collect();
+        self.out_index.clear();
+        self.in_index.clear();
+        for (i, e) in self.edges.iter().enumerate() {
+            self.out_index.entry(e.src.clone()).or_default().push(i);
+            self.in_index.entry(e.dst.clone()).or_default().push(i);
+        }
+    }
+
+    pub fn save(&self, path: &Path) -> Result<()> {
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        let file = File::create(path).with_context(|| format!("writing {}", path.display()))?;
+        let mut gz = GzEncoder::new(BufWriter::new(file), Compression::default());
+        serde_json::to_writer(&mut gz, self)?;
+        gz.finish()?.flush()?;
+        Ok(())
+    }
+
+    /// The graph stored at `path`, unless it is missing, unreadable or from another schema.
+    pub fn load(path: &Path) -> Option<Self> {
+        let gz = GzDecoder::new(BufReader::new(File::open(path).ok()?));
+        let mut graph: Self = serde_json::from_reader(BufReader::new(gz)).ok()?;
+        if graph.meta.get("schema").map(String::as_str) != Some(SCHEMA_VERSION) {
+            return None;
+        }
+        graph.reindex();
+        Some(graph)
+    }
+}
+
+/// Reads a string field from node or edge data.
+pub fn s<'a>(data: &'a Map<String, Value>, key: &str) -> &'a str {
+    data.get(key).and_then(Value::as_str).unwrap_or("")
+}

@@ -1,0 +1,14 @@
+pumpkin-codegraph
+Copyright (C) 2026 the pumpkin-codegraph authors
+
+This program is licensed under the GNU General Public License, version 3 only.
+The full text is in the file LICENSE.
+
+pumpkin-codegraph is an unofficial community project. It is not affiliated with or
+endorsed by the Pumpkin project, Mojang or Microsoft.
+
+The graphs and reports this program writes are derived from the source code of
+Pumpkin (https://github.com/Pumpkin-MC/Pumpkin), which is licensed under
+GPL-3.0-only. They contain names, signatures and comments from that code, so the
+same licence applies to them. Each graph names the Pumpkin commit it was built
+from.
