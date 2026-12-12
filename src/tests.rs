@@ -1,14 +1,16 @@
 //! End-to-end checks on a small tree shaped like Pumpkin.
 
-use std::fs;
+use std::fs::{self, File};
+use std::io::Read;
 use std::path::Path;
 
 use anyhow::{Context, Result};
+use flate2::read::GzDecoder;
 use serde_json::{Value, json};
 
 use crate::diff::{self, Section};
-use crate::graph::{Graph, s};
-use crate::{extract, mcp};
+use crate::graph::{Graph, s, sha256};
+use crate::{cli, extract, mcp, run, store};
 
 const FILES: &[(&str, &str)] = &[
     ("Cargo.toml", "[workspace.package]\nversion = \"9.9.9\"\n"),
@@ -107,6 +109,8 @@ impl PlayerInteractEvent {
         "use pumpkin_data::sound::Sound;
 pub struct Server { pub advanced_config: AdvancedConfiguration }
 impl World {
+    /** Runs one tick.
+    Players come first. */
     pub fn tick(&self, server: &Server) {
         let distance = server.advanced_config.networking.view_distance;
         self.broadcast(&CSetTime::new(1));
@@ -189,6 +193,39 @@ fn fixture(dir: &Path) -> Result<()> {
         fs::write(full, text)?;
     }
     Ok(())
+}
+
+/// Puts the fixture into a git repository and returns its only commit.
+fn checkout(dir: &Path) -> Result<String> {
+    fixture(dir)?;
+    store::git(dir, &["init", "--quiet"])?;
+    store::git(dir, &["add", "--all"])?;
+    commit(dir)
+}
+
+/// Commits what is staged in `dir` and returns the commit.
+fn commit(dir: &Path) -> Result<String> {
+    store::git(
+        dir,
+        &[
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--quiet",
+            "--message=fixture",
+        ],
+    )?;
+    store::git(dir, &["rev-parse", "HEAD"])
+}
+
+/// What `pumpkin-codegraph <args>` prints in `dir`.
+fn run_cli(dir: &Path, args: &[&str]) -> Result<String> {
+    let args = std::iter::once(&"pumpkin-codegraph").chain(args);
+    run(dir, &cli().try_get_matches_from(args)?)
 }
 
 fn out_to<'a>(g: &'a Graph, key: &str, kind: &str) -> Vec<&'a str> {
@@ -327,5 +364,118 @@ fn mcp_answers_a_tool_call() -> Result<()> {
         .context("text")?;
     assert!(text.contains("fires on: java and bedrock"), "{text}");
     assert_eq!(reply["result"]["isError"], false);
+    Ok(())
+}
+
+#[test]
+fn the_same_commit_gives_the_same_sum() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let commit = checkout(dir.path())?;
+    let first = store::index(dir.path(), &commit)?;
+    assert_eq!(store::index(dir.path(), "HEAD")?.sha256, first.sha256);
+
+    let file = dir.path().join("graph.json.gz");
+    first.save(&file)?;
+    let mut json = Vec::new();
+    GzDecoder::new(File::open(&file)?).read_to_end(&mut json)?;
+    assert_eq!(sha256(&json), first.sha256, "the sum is over the JSON");
+    assert!(
+        String::from_utf8(json)?.contains(r#""data":{"crate":"pumpkin_core","path":"#),
+        "maps are sorted"
+    );
+
+    let loaded = Graph::load(&file).context("the stored graph")?;
+    assert_eq!(loaded.sha256, first.sha256);
+    assert_eq!(loaded.meta["commit"], commit);
+    Ok(())
+}
+
+#[test]
+fn index_writes_the_graph_and_prints_its_sum() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let commit = checkout(dir.path())?;
+    let file = dir.path().join("out/graph.json.gz");
+    let out = file.to_str().context("not UTF-8")?;
+    let printed = run_cli(dir.path(), &["index", "--commit", "HEAD", "--out", out])?;
+    let stored = Graph::load(&file).context("the written graph")?;
+    assert_eq!(printed, format!("{}  {commit}\n", stored.sha256));
+    assert_eq!(
+        run_cli(dir.path(), &["index", "--commit", "HEAD"])?,
+        printed
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_commit_is_read_without_links_and_names_its_submodules() -> Result<()> {
+    let (dir, outside) = (tempfile::tempdir()?, tempfile::tempdir()?);
+    fs::write(
+        outside.path().join("other.rs"),
+        "pub fn not_in_the_commit() {}",
+    )?;
+    let first = checkout(dir.path())?;
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("crates/link"))?;
+    store::git(dir.path(), &["add", "--all"])?;
+    let wit = "crates/pumpkin-plugin-wit";
+    store::git(dir.path(), &["rm", "-r", "--cached", "--quiet", wit])?;
+    let submodule = format!("160000,{first},{wit}");
+    store::git(
+        dir.path(),
+        &["update-index", "--add", "--cacheinfo", &submodule],
+    )?;
+    commit(dir.path())?;
+
+    let graph = store::index(dir.path(), "HEAD")?;
+    let linked: Vec<&str> = graph
+        .nodes
+        .iter()
+        .filter(|n| n.name == "not_in_the_commit")
+        .map(|n| n.key.as_str())
+        .collect();
+    assert_eq!(linked, [""; 0]);
+    assert_eq!(
+        graph.warnings,
+        ["crates/pumpkin-plugin-wit is a git submodule and is not in this graph"]
+    );
+    Ok(())
+}
+
+#[test]
+fn line_endings_do_not_change_the_graph() -> Result<()> {
+    let (unix, windows) = (tempfile::tempdir()?, tempfile::tempdir()?);
+    fixture(unix.path())?;
+    for (path, text) in FILES {
+        let full = windows.path().join(path);
+        fs::create_dir_all(full.parent().context("no parent")?)?;
+        fs::write(full, text.replace('\n', "\r\n"))?;
+    }
+    let json = |dir: &Path| anyhow::Ok(serde_json::to_string(&extract::index(dir)?)?);
+    assert_eq!(json(windows.path())?, json(unix.path())?);
+    Ok(())
+}
+
+#[test]
+fn refs_cannot_be_git_options() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    checkout(dir.path())?;
+    let long = "a".repeat(129);
+    for spec in [
+        "",
+        "-h",
+        "--help",
+        "--output=stolen",
+        "HEAD HEAD",
+        "HEAD\n",
+        "HEAD..HEAD",
+        "HEAD:assets/packets.json",
+        "../../etc/passwd",
+        &long,
+    ] {
+        let refused = store::index(dir.path(), spec);
+        let message = refused.err().context(format!("{spec:?} was accepted"))?;
+        assert!(message.to_string().contains("is not a"), "{message}");
+    }
+    assert!(!dir.path().join("stolen").exists());
     Ok(())
 }

@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
-use clap::{Arg, Command};
+use clap::{Arg, ArgMatches, Command};
 
 fn cli() -> Command {
     let mut cli = Command::new("pumpkin-codegraph")
@@ -36,6 +36,22 @@ fn cli() -> Command {
     }
     cli.subcommand(Command::new("mcp").about("Serve the queries over MCP on stdin and stdout."))
         .subcommand(
+            Command::new("index")
+                .about("Build the graph of one commit and print its SHA-256.")
+                .arg(
+                    Arg::new("commit")
+                        .long("commit")
+                        .required(true)
+                        .help("A commit, a tag or any other git ref."),
+                )
+                .arg(
+                    Arg::new("out")
+                        .long("out")
+                        .value_name("FILE")
+                        .help("Write the graph to this file as gzipped JSON."),
+                ),
+        )
+        .subcommand(
             Command::new("update")
                 .about("Refresh the graphs and reports published from a directory (run by CI).")
                 .arg(Arg::new("dir").required(true)),
@@ -44,8 +60,16 @@ fn cli() -> Command {
 
 #[expect(clippy::print_stderr, reason = "the CLI reports errors on stderr")]
 fn main() -> ExitCode {
-    match run() {
-        Ok(()) => ExitCode::SUCCESS,
+    let matches = cli().get_matches();
+    let answer = std::env::current_dir()
+        .context("reading the current directory")
+        .and_then(|dir| run(&dir, &matches));
+    match answer {
+        Ok(text) => {
+            // A closed pipe (`| head`) is not an error.
+            let _ = io::stdout().write_all(text.as_bytes());
+            ExitCode::SUCCESS
+        }
         Err(e) => {
             eprintln!("error: {e:#}");
             ExitCode::FAILURE
@@ -53,30 +77,35 @@ fn main() -> ExitCode {
     }
 }
 
-fn run() -> Result<()> {
-    let matches = cli().get_matches();
-    let root = store::git(&std::env::current_dir()?, &["rev-parse", "--show-toplevel"])
+/// Runs one command in `dir` and returns what it prints.
+fn run(dir: &Path, matches: &ArgMatches) -> Result<String> {
+    let root = store::git(dir, &["rev-parse", "--show-toplevel"])
         .context("run this inside a Pumpkin checkout")?;
     let repo = PathBuf::from(root);
     let Some((name, sub)) = matches.subcommand() else {
-        return Ok(());
+        return Ok(String::new());
     };
     // `diff` names its two graphs itself, and the server takes a ref with every call.
-    if matches!(name, "diff" | "mcp" | "update") && sub.contains_id("ref") {
+    if matches!(name, "diff" | "index" | "mcp" | "update") && sub.contains_id("ref") {
         bail!("--ref does not apply to `{name}`");
-    }
-    if name == "mcp" {
-        return mcp::serve(&repo, io::stdin().lock(), io::stdout().lock());
     }
     let args: HashMap<String, String> = sub
         .ids()
         .filter_map(|id| Some((id.to_string(), sub.get_one::<String>(id.as_str())?.clone())))
         .collect();
-    let answer = match args.get("dir") {
-        Some(dir) if name == "update" => update::run(&repo, Path::new(dir))?,
-        _ => query::run(&repo, name, &args)?,
-    };
-    // A closed pipe (`| head`) is not an error.
-    let _ = io::stdout().write_all(answer.as_bytes());
-    Ok(())
+    match name {
+        "mcp" => {
+            mcp::serve(&repo, io::stdin().lock(), io::stdout().lock())?;
+            Ok(String::new())
+        }
+        "index" => {
+            let graph = store::index(&repo, &args["commit"])?;
+            if let Some(out) = args.get("out") {
+                graph.save(&dir.join(out))?;
+            }
+            Ok(format!("{}  {}\n", graph.sha256, graph.meta["commit"]))
+        }
+        "update" => update::run(&repo, Path::new(&args["dir"])),
+        _ => query::run(&repo, name, &args),
+    }
 }

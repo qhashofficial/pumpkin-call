@@ -23,6 +23,7 @@ proc-macro2 = { version = "1.0", default-features = false, features = [
 quote = { version = "1.0", default-features = false }
 serde = { version = "1.0", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "1.0", default-features = false, features = ["std"] }
+sha2 = { version = "0.11", default-features = false }
 syn = { version = "3.0", default-features = false, features = [
     "clone-impls",
     "full",

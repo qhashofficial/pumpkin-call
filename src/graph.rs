@@ -6,8 +6,9 @@
 //! so a new layer adds kinds, not fields.
 
 use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
 use std::fs::{self, File};
-use std::io::{BufReader, BufWriter, Write};
+use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -16,9 +17,10 @@ use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 
 /// Bumped when the same source gives a different graph, so stored graphs are rebuilt.
-pub const SCHEMA_VERSION: &str = "2";
+pub const SCHEMA_VERSION: &str = "3";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Node {
@@ -67,6 +69,10 @@ pub struct Graph {
     pub edges: Vec<Edge>,
     /// What the index could not read; queries repeat it below their answer.
     pub warnings: Vec<String>,
+    /// SHA-256 of the graph as JSON, which is what a stored file holds inside its gzip.
+    /// The JSON is hashed because the compressed bytes also depend on the compressor.
+    #[serde(skip)]
+    pub sha256: String,
     #[serde(skip)]
     index: HashMap<String, usize>,
     #[serde(skip)]
@@ -147,27 +153,46 @@ impl Graph {
         }
     }
 
+    /// The complete graph with its sum. Nothing may change in it afterwards.
+    pub fn seal(mut self) -> Result<Self> {
+        self.sha256 = sha256(&serde_json::to_vec(&self)?);
+        Ok(self)
+    }
+
     pub fn save(&self, path: &Path) -> Result<()> {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
         }
         let file = File::create(path).with_context(|| format!("writing {}", path.display()))?;
         let mut gz = GzEncoder::new(BufWriter::new(file), Compression::default());
-        serde_json::to_writer(&mut gz, self)?;
+        gz.write_all(&serde_json::to_vec(self)?)?;
         gz.finish()?.flush()?;
         Ok(())
     }
 
     /// The graph stored at `path`, unless it is missing, unreadable or from another schema.
     pub fn load(path: &Path) -> Option<Self> {
-        let gz = GzDecoder::new(BufReader::new(File::open(path).ok()?));
-        let mut graph: Self = serde_json::from_reader(BufReader::new(gz)).ok()?;
+        let mut json = Vec::new();
+        GzDecoder::new(BufReader::new(File::open(path).ok()?))
+            .read_to_end(&mut json)
+            .ok()?;
+        let mut graph: Self = serde_json::from_slice(&json).ok()?;
         if graph.meta.get("schema").map(String::as_str) != Some(SCHEMA_VERSION) {
             return None;
         }
+        graph.sha256 = sha256(&json);
         graph.reindex();
         Some(graph)
     }
+}
+
+/// SHA-256 as lowercase hex.
+pub fn sha256(bytes: &[u8]) -> String {
+    let mut hex = String::new();
+    for byte in Sha256::digest(bytes) {
+        let _ = write!(hex, "{byte:02x}");
+    }
+    hex
 }
 
 /// Reads a string field from node or edge data.

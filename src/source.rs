@@ -55,8 +55,10 @@ impl Source {
         let mut files = Vec::new();
         let mut parse_errors = Vec::new();
         for path in paths {
-            let text =
-                fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+            // Git can write the same file with either line ending.
+            let text = fs::read_to_string(&path)
+                .with_context(|| format!("reading {}", path.display()))?
+                .replace("\r\n", "\n");
             let rel = rel_path(root, &path);
             match syn::parse_file(&text) {
                 Ok(ast) => {
