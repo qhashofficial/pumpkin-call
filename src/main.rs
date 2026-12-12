@@ -1,5 +1,6 @@
 //! Answers questions about how the Pumpkin Minecraft server is wired.
 
+mod data;
 mod defs;
 mod diff;
 mod extract;
@@ -20,13 +21,22 @@ use std::process::ExitCode;
 use anyhow::{Context, Result, bail};
 use clap::{Arg, ArgMatches, Command};
 
+use store::Store;
+
 fn cli() -> Command {
     let mut cli = Command::new("pumpkin-codegraph")
         .about("Unofficial code map of the Pumpkin Minecraft server.")
         .subcommand_required(true)
         .arg(Arg::new("ref").long("ref").global(true).help(
-            "Graph to ask: `local` (the working tree, default), a release tag or any git ref.",
-        ));
+            "Version to ask, as listed by `refs`. Default: the working tree of the Pumpkin checkout you are in, or `master` elsewhere.",
+        ))
+        .arg(
+            Arg::new("data")
+                .long("data")
+                .value_name("DIR")
+                .global(true)
+                .help("Answer from the published graphs in this directory."),
+        );
     for (name, about, args) in query::QUERIES {
         cli = cli.subcommand(
             Command::new(name)
@@ -61,10 +71,8 @@ fn cli() -> Command {
 #[expect(clippy::print_stderr, reason = "the CLI reports errors on stderr")]
 fn main() -> ExitCode {
     let matches = cli().get_matches();
-    let answer = std::env::current_dir()
-        .context("reading the current directory")
-        .and_then(|dir| run(&dir, &matches));
-    match answer {
+    let answer = || run(&std::env::current_dir()?, &cache()?, &matches);
+    match answer() {
         Ok(text) => {
             // A closed pipe (`| head`) is not an error.
             let _ = io::stdout().write_all(text.as_bytes());
@@ -77,35 +85,44 @@ fn main() -> ExitCode {
     }
 }
 
+/// `pumpkin-codegraph` in `$XDG_CACHE_HOME` or `~/.cache`.
+fn cache() -> Result<PathBuf> {
+    let xdg = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from);
+    let base = xdg
+        .filter(|dir| dir.is_absolute())
+        .or_else(|| Some(std::env::home_dir()?.join(".cache")))
+        .context("there is no home directory for the cache")?;
+    Ok(base.join("pumpkin-codegraph"))
+}
+
 /// Runs one command in `dir` and returns what it prints.
-fn run(dir: &Path, matches: &ArgMatches) -> Result<String> {
-    let root = store::git(dir, &["rev-parse", "--show-toplevel"])
-        .context("run this inside a Pumpkin checkout")?;
-    let repo = PathBuf::from(root);
+fn run(dir: &Path, cache: &Path, matches: &ArgMatches) -> Result<String> {
     let Some((name, sub)) = matches.subcommand() else {
         return Ok(String::new());
     };
     // `diff` names its two graphs itself, and the server takes a ref with every call.
-    if matches!(name, "diff" | "index" | "mcp" | "update") && sub.contains_id("ref") {
+    if matches!(name, "refs" | "diff" | "index" | "mcp" | "update") && sub.contains_id("ref") {
         bail!("--ref does not apply to `{name}`");
     }
+    let data = sub.get_one::<String>("data").map(String::as_str);
+    let store = Store::new(dir, cache, data);
     let args: HashMap<String, String> = sub
         .ids()
         .filter_map(|id| Some((id.to_string(), sub.get_one::<String>(id.as_str())?.clone())))
         .collect();
     match name {
         "mcp" => {
-            mcp::serve(&repo, io::stdin().lock(), io::stdout().lock())?;
+            mcp::serve(&store, io::stdin().lock(), io::stdout().lock())?;
             Ok(String::new())
         }
         "index" => {
-            let graph = store::index(&repo, &args["commit"])?;
+            let graph = store::index(&store::checkout(dir)?, &args["commit"])?;
             if let Some(out) = args.get("out") {
                 graph.save(&dir.join(out))?;
             }
             Ok(format!("{}  {}\n", graph.sha256, graph.meta["commit"]))
         }
-        "update" => update::run(&repo, Path::new(&args["dir"])),
-        _ => query::run(&repo, name, &args),
+        "update" => update::run(&store, &store::checkout(dir)?, &dir.join(&args["dir"])),
+        _ => query::run(&store, name, &args),
     }
 }

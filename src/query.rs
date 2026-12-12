@@ -2,7 +2,6 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
-use std::path::Path;
 
 use anyhow::{Result, bail};
 use serde_json::Value;
@@ -10,10 +9,15 @@ use serde_json::Value;
 use crate::diff;
 use crate::extract::{platform_summary, platforms};
 use crate::graph::{Edge, Graph, Node, s};
-use crate::store::{self, LOCAL};
+use crate::store::Store;
 
 /// Name, description and arguments of every query.
-pub const QUERIES: [(&str, &str, &[&str]); 11] = [
+pub const QUERIES: [(&str, &str, &[&str]); 12] = [
+    (
+        "refs",
+        "Versions of Pumpkin this server can answer about, with commit and date.",
+        &[],
+    ),
     (
         "card",
         "Everything about a symbol: event, packet, WIT function, config key, command, block, item, mob, AI goal, data table, SDK item or function. Location, signature, doc and all relations.",
@@ -66,17 +70,20 @@ pub const QUERIES: [(&str, &str, &[&str]); 11] = [
     ),
     (
         "diff",
-        "Changes between two refs (tags, branches, commits or local): WIT, SDK, events, packets, config, commands, registries.",
+        "Changes between two versions: WIT, SDK, events, packets, config, commands, registries.",
         &["from", "to"],
     ),
 ];
 
 /// Answers one query. `args` holds its arguments by name, plus `ref` for the graph to ask.
-pub fn run(repo: &Path, name: &str, args: &HashMap<String, String>) -> Result<String> {
+pub fn run(store: &Store, name: &str, args: &HashMap<String, String>) -> Result<String> {
     let arg = |key: &str| args.get(key).map_or("", String::as_str);
+    if name == "refs" {
+        return store.refs();
+    }
     if name == "diff" {
-        let a = store::open(repo, arg("from"))?;
-        let b = store::open(repo, arg("to"))?;
+        let a = store.open(arg("from"))?;
+        let b = store.open(arg("to"))?;
         let title = format!("Changes from {} to {}", arg("from"), arg("to"));
         let report = diff::markdown(&title, &a, &b, &diff::diff(&a, &b));
         return Ok(report + &warnings(&a) + &warnings(&b));
@@ -88,7 +95,10 @@ pub fn run(repo: &Path, name: &str, args: &HashMap<String, String>) -> Result<St
     if q.is_empty() {
         bail!("`{name}` needs a name to look for");
     }
-    let g = store::open(repo, args.get("ref").map_or(LOCAL, String::as_str))?;
+    let g = store.open(
+        args.get("ref")
+            .map_or_else(|| store.default_ref(), String::as_str),
+    )?;
     let answer = match name {
         "card" => cards(&g, q, &[]),
         "callers" => relations(&g, q, true),

@@ -1,0 +1,288 @@
+//! A directory of published graphs. `index.json` names the commits it covers and the sum of
+//! each graph, `graphs/<commit>.json.gz` holds them.
+
+use std::path::{Path, PathBuf};
+use std::{error, fmt, fs, io, iter};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::graph::{Graph, SCHEMA_VERSION};
+
+/// The name of the newest indexed commit.
+pub const MASTER: &str = "master";
+
+const INDEX: &str = "index.json";
+
+#[derive(Serialize, Deserialize)]
+pub struct Index {
+    pub schema: String,
+    /// The pumpkin-codegraph that wrote the directory.
+    pub tool: Tool,
+    pub master: Master,
+    /// Oldest first.
+    pub releases: Vec<Release>,
+    /// Commits `master` gained, oldest first.
+    pub log: Vec<LogEntry>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Tool {
+    pub version: String,
+    /// The commit it was built from, if the build was told.
+    pub commit: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Master {
+    #[serde(flatten)]
+    pub graph: GraphFile,
+    /// Unix time.
+    pub indexed_at: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Release {
+    pub tag: String,
+    #[serde(flatten)]
+    pub graph: GraphFile,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct LogEntry {
+    pub commit: String,
+    pub date: String,
+    pub subject: String,
+    /// The report on the commit, if it changed anything a graph shows.
+    pub report: Option<String>,
+}
+
+/// One file under `graphs/`.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct GraphFile {
+    pub commit: String,
+    pub commit_date: String,
+    /// SHA-256 of the JSON inside the file.
+    pub sha256: String,
+}
+
+/// Why a data directory or one of its graphs cannot be used.
+#[derive(Debug)]
+pub enum DataError {
+    /// The directory has no `index.json`.
+    Missing(PathBuf),
+    /// `index.json` is not what `pumpkin-codegraph update` writes.
+    Index(String),
+    /// The directory was written for another schema.
+    Schema(String),
+    /// The graph of a commit is not the one `index.json` names.
+    Graph { commit: String, reason: String },
+}
+
+impl fmt::Display for DataError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Missing(dir) => write!(f, "no published graphs in {}", dir.display()),
+            Self::Index(reason) => write!(f, "{INDEX} cannot be read: {reason}"),
+            Self::Schema(found) => write!(
+                f,
+                "the published graphs have schema {found} and this pumpkin-codegraph reads schema {SCHEMA_VERSION}"
+            ),
+            Self::Graph { commit, reason } => {
+                write!(f, "the graph of {commit} is refused: {reason}")
+            }
+        }
+    }
+}
+
+impl error::Error for DataError {}
+
+impl Index {
+    /// Reads `index.json` of `dir`, whatever schema its graphs have.
+    pub fn read(dir: &Path) -> Result<Self, DataError> {
+        let text = match fs::read_to_string(dir.join(INDEX)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                return Err(DataError::Missing(dir.to_path_buf()));
+            }
+            text => text.map_err(|e| DataError::Index(e.to_string()))?,
+        };
+        let value: Value =
+            serde_json::from_str(&text).map_err(|e| DataError::Index(e.to_string()))?;
+        let schema = value["schema"].as_str().unwrap_or("").to_string();
+        let index: Self = serde_json::from_value(value).map_err(|e| {
+            if schema == SCHEMA_VERSION {
+                DataError::Index(e.to_string())
+            } else {
+                DataError::Schema(schema)
+            }
+        })?;
+        // The commits become paths and the rest is printed.
+        for (name, graph) in index.versions() {
+            if !(plain(name)
+                && plain(&graph.commit_date)
+                && hex(&graph.commit, 40)
+                && hex(&graph.sha256, 64))
+            {
+                return Err(DataError::Index(format!("bad entry for {name:?}")));
+            }
+        }
+        Ok(index)
+    }
+
+    pub fn write(&self, dir: &Path) -> io::Result<()> {
+        fs::write(dir.join(INDEX), serde_json::to_string_pretty(self)? + "\n")
+    }
+
+    /// The names of the graphs: `master`, then the releases from the newest.
+    pub fn versions(&self) -> impl Iterator<Item = (&str, &GraphFile)> {
+        let releases = self.releases.iter().rev();
+        iter::once((MASTER, &self.master.graph)).chain(releases.map(|r| (r.tag.as_str(), &r.graph)))
+    }
+
+    /// The graph with this name, or of the commit that starts with these 7 or more digits.
+    pub fn find(&self, name: &str) -> Option<&GraphFile> {
+        self.versions()
+            .find(|(version, _)| *version == name)
+            .or_else(|| {
+                self.versions()
+                    .find(|(_, graph)| name.len() >= 7 && graph.commit.starts_with(name))
+            })
+            .map(|(_, graph)| graph)
+    }
+}
+
+/// Whether `name` is made only of the characters versions and dates have.
+pub fn plain(name: &str) -> bool {
+    let allowed = |c: char| c.is_ascii_alphanumeric() || "+-._:".contains(c);
+    (1..=64).contains(&name.len()) && name.chars().all(allowed)
+}
+
+fn hex(text: &str, digits: usize) -> bool {
+    text.len() == digits && text.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Where the graph of `commit` is in `dir`.
+pub fn graph_path(dir: &Path, commit: &str) -> PathBuf {
+    dir.join("graphs").join(format!("{commit}.json.gz"))
+}
+
+impl GraphFile {
+    pub fn new(graph: &Graph) -> Self {
+        Self {
+            commit: graph.meta["commit"].clone(),
+            commit_date: graph.meta["commit_date"].clone(),
+            sha256: graph.sha256.clone(),
+        }
+    }
+
+    /// Reads the graph from `dir` and checks that it is the one described here.
+    pub fn open(&self, dir: &Path) -> Result<Graph, DataError> {
+        let refused = |reason| DataError::Graph {
+            commit: self.commit.clone(),
+            reason,
+        };
+        let graph =
+            Graph::load(&graph_path(dir, &self.commit)).map_err(|e| refused(format!("{e:#}")))?;
+        if graph.sha256 != self.sha256 {
+            let (found, named) = (&graph.sha256, &self.sha256);
+            return Err(refused(format!(
+                "its SHA-256 is {found}, {INDEX} has {named}"
+            )));
+        }
+        Ok(graph)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use anyhow::{Context, Result};
+    use serde_json::json;
+
+    use super::*;
+    use crate::tests::Sandbox;
+
+    /// A data directory with the fixture as release `1.0.0` and as `master`.
+    fn published() -> Result<Sandbox> {
+        let sandbox = Sandbox::new()?;
+        sandbox.git(&["tag", "1.0.0"])?;
+        sandbox.run("pumpkin", &["update", "../data"])?;
+        Ok(sandbox)
+    }
+
+    fn edit(sandbox: &Sandbox, change: impl Fn(&mut Value)) -> Result<()> {
+        let file = sandbox.path("data").join(INDEX);
+        let mut index: Value = serde_json::from_str(&fs::read_to_string(&file)?)?;
+        change(&mut index);
+        fs::write(file, index.to_string())?;
+        Ok(())
+    }
+
+    const ASK: [&str; 4] = ["--data", "../data", "fires", "PlayerInteractEvent"];
+
+    #[test]
+    fn a_damaged_graph_is_refused() -> Result<()> {
+        let sandbox = published()?;
+        assert!(sandbox.run("elsewhere", &ASK)?.contains("java and bedrock"));
+
+        let commit = sandbox.git(&["rev-parse", "HEAD"])?;
+        let file = graph_path(&sandbox.path("data"), &commit);
+        let whole = fs::read(&file)?;
+        for at in [0, whole.len() / 2, whole.len() - 1] {
+            let mut damaged = whole.clone();
+            damaged[at] ^= 1;
+            fs::write(&file, damaged)?;
+            let error = sandbox.fail("elsewhere", &ASK)?;
+            assert!(error.contains("is refused"), "byte {at}: {error}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_replaced_graph_is_refused() -> Result<()> {
+        let sandbox = published()?;
+        let commit = sandbox.git(&["rev-parse", "HEAD"])?;
+        let file = graph_path(&sandbox.path("data"), &commit);
+        let mut other = Graph::load(&file)?;
+        other.nodes.pop().context("a node")?;
+        other.seal()?.save(&file)?;
+        let error = sandbox.fail("elsewhere", &ASK)?;
+        assert!(error.contains("SHA-256"), "{error}");
+        Ok(())
+    }
+
+    #[test]
+    fn an_index_of_another_schema_is_refused() -> Result<()> {
+        let sandbox = published()?;
+        edit(&sandbox, |index| index["schema"] = json!("999"))?;
+        for command in [&ASK[..], &["--data", "../data", "refs"]] {
+            let error = sandbox.fail("elsewhere", command)?;
+            assert!(error.contains("have schema 999"), "{error}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn names_that_update_would_not_write_are_refused() -> Result<()> {
+        let sandbox = published()?;
+        let whole = fs::read(sandbox.path("data").join(INDEX))?;
+        for (at, bad) in [
+            ("/master/commit", "../../secret"),
+            ("/master/commit", "HEAD"),
+            ("/master/sha256", "1234"),
+            ("/master/commit_date", "\u{1b}[2J"),
+            ("/releases/0/commit", "/etc/passwd"),
+            ("/releases/0/tag", "a b"),
+            ("/releases/0/tag", ""),
+        ] {
+            edit(&sandbox, |index| {
+                if let Some(value) = index.pointer_mut(at) {
+                    *value = json!(bad);
+                }
+            })?;
+            let error = sandbox.fail("elsewhere", &ASK)?;
+            assert!(error.contains("index.json"), "{at} {bad:?}: {error}");
+            fs::write(sandbox.path("data").join(INDEX), &whole)?;
+        }
+        Ok(())
+    }
+}

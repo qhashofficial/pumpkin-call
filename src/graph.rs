@@ -11,7 +11,7 @@ use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
@@ -21,6 +21,9 @@ use sha2::{Digest, Sha256};
 
 /// Bumped when the same source gives a different graph, so stored graphs are rebuilt.
 pub const SCHEMA_VERSION: &str = "3";
+
+/// The most bytes of JSON a graph file may hold.
+const MAX_JSON: u64 = 200_000_000;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Node {
@@ -170,19 +173,27 @@ impl Graph {
         Ok(())
     }
 
-    /// The graph stored at `path`, unless it is missing, unreadable or from another schema.
-    pub fn load(path: &Path) -> Option<Self> {
-        let mut json = Vec::new();
-        GzDecoder::new(BufReader::new(File::open(path).ok()?))
-            .read_to_end(&mut json)
-            .ok()?;
-        let mut graph: Self = serde_json::from_slice(&json).ok()?;
-        if graph.meta.get("schema").map(String::as_str) != Some(SCHEMA_VERSION) {
-            return None;
+    /// The graph stored at `path`.
+    pub fn load(path: &Path) -> Result<Self> {
+        let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
+        Self::read(GzDecoder::new(BufReader::new(file)), MAX_JSON)
+    }
+
+    /// Reads a graph of at most `limit` bytes.
+    fn read(json: impl Read, limit: u64) -> Result<Self> {
+        let mut bytes = Vec::new();
+        json.take(limit + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > limit {
+            bail!("it holds more than {limit} bytes");
         }
-        graph.sha256 = sha256(&json);
+        let mut graph: Self = serde_json::from_slice(&bytes)?;
+        let schema = graph.meta.get("schema").map_or("", String::as_str);
+        if schema != SCHEMA_VERSION {
+            bail!("it has schema {schema:?} instead of {SCHEMA_VERSION:?}");
+        }
+        graph.sha256 = sha256(&bytes);
         graph.reindex();
-        Some(graph)
+        Ok(graph)
     }
 }
 
@@ -198,4 +209,24 @@ pub fn sha256(bytes: &[u8]) -> String {
 /// Reads a string field from node or edge data.
 pub fn s<'a>(data: &'a Map<String, Value>, key: &str) -> &'a str {
     data.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_graph_over_the_limit_is_not_read() -> Result<()> {
+        let mut graph = Graph::default();
+        graph.meta.insert("schema".into(), SCHEMA_VERSION.into());
+        let json = serde_json::to_vec(&graph)?;
+        let size = json.len() as u64;
+        assert_eq!(Graph::read(&json[..], size)?.sha256, sha256(&json));
+        let refused = Graph::read(&json[..], size - 1).err().context("read")?;
+        assert_eq!(
+            refused.to_string(),
+            format!("it holds more than {} bytes", size - 1)
+        );
+        Ok(())
+    }
 }

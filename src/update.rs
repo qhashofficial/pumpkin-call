@@ -6,13 +6,16 @@ use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use serde_json::{Value, json};
 
+use crate::data::{
+    DataError, GraphFile, Index, LogEntry, Master, Release, Tool, graph_path, plain,
+};
 use crate::diff;
 use crate::graph::{Graph, SCHEMA_VERSION};
-use crate::store::{self, git};
+use crate::store::{RELEASES, Store, git};
 
 /// Merged pull requests are linked here.
 const PULLS: &str = "https://github.com/Pumpkin-MC/Pumpkin/pull/";
@@ -22,116 +25,109 @@ const REPORTS: usize = 40;
 const LOG: usize = 500;
 const LISTED: usize = 30;
 
-pub fn run(repo: &Path, data: &Path) -> Result<String> {
-    let mut log = String::new();
+/// Updates `data` from the checkout `repo` and returns what it did.
+pub fn run(store: &Store, repo: &Path, data: &Path) -> Result<String> {
+    let mut done = String::new();
     let head = git(repo, &["rev-parse", "HEAD"])?;
-    let index: Value = fs::read_to_string(data.join("index.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_else(|| json!({}));
-    // Graphs written under another schema are built again.
-    let current = index["schema"] == json!(SCHEMA_VERSION);
-    let stored = |commit: &str| data.join("graphs").join(format!("{commit}.json.gz"));
-    let open = |commit: &str| store::open(repo, commit);
+    let previous = match Index::read(data) {
+        Err(DataError::Missing(_)) => None,
+        index => Some(index?),
+    };
+    // Graphs written for another schema are built again.
+    let current = previous.as_ref().filter(|p| p.schema == SCHEMA_VERSION);
+    let stored = |commit: &str| -> Result<Option<Graph>, DataError> {
+        let file = current.and_then(|index| index.find(commit));
+        file.map(|file| file.open(data)).transpose()
+    };
 
-    let mut tags = Vec::new();
-    let listed = git(
-        repo,
-        &[
-            "tag",
-            "--list",
-            "[0-9]*",
-            "--merged",
-            "HEAD",
-            "--sort=version:refname",
-        ],
-    )?;
-    for tag in listed.lines() {
-        let commit = git(repo, &["rev-parse", &format!("{tag}^{{commit}}")])?;
-        if !(current && stored(&commit).exists()) {
-            open(&commit)?.save(&stored(&commit))?;
-            let _ = writeln!(log, "indexed {tag}");
-        }
-        tags.push((tag.to_string(), commit));
-    }
-
-    let previous = index["master"]["commit"].as_str();
-    let mut entries = index["log"].as_array().cloned().unwrap_or_default();
-    let unchanged = previous == Some(head.as_str()) && current && stored(&head).exists();
-    if !unchanged {
-        // The reports start from the stored graph of the last run. After a schema change
-        // that graph is no use, so its commit is indexed again.
-        let before = previous
-            .filter(|p| *p != head)
-            .and_then(|p| Some((p, Graph::load(&stored(p)).or_else(|| open(p).ok())?)));
-        let reported = match before {
-            Some((p, before)) => {
-                let range = format!("{p}..{head}");
-                report_commits(repo, data, &range, before, &open, &mut entries, &mut log)?
-            }
-            None => None,
+    let mut releases = Vec::new();
+    for (tag, commit) in release_tags(repo)? {
+        let graph = if let Some(graph) = stored(&commit)? {
+            graph
+        } else {
+            let graph = store.built(repo, &commit)?;
+            graph.save(&graph_path(data, &commit))?;
+            let _ = writeln!(done, "indexed {tag}");
+            graph
         };
-        let master = reported.map_or_else(|| open(&head), Ok)?;
-        master.save(&stored(&head))?;
-    }
-    // Graphs of commits that are no longer `master` or a release.
-    let kept: HashSet<PathBuf> = tags.iter().map(|(_, c)| stored(c)).collect();
-    for entry in fs::read_dir(data.join("graphs"))? {
-        let path = entry?.path();
-        if path != stored(&head) && !kept.contains(&path) {
-            fs::remove_file(path)?;
-        }
+        let graph = GraphFile::new(&graph);
+        releases.push(Release { tag, graph });
     }
 
-    for pair in tags.windows(2) {
-        let ((a, from), (b, to)) = (&pair[0], &pair[1]);
-        let report = data.join(format!("diffs/{a}..{b}.md"));
-        if !(current && report.exists()) {
-            let title = format!("Changes from {a} to {b}");
-            release_report(&report, &title, &stored(from), &stored(to))?;
+    let mut log = Vec::new();
+    let mut master = None;
+    if let Some(previous) = &previous {
+        log.clone_from(&previous.log);
+        let last = &previous.master;
+        if last.graph.commit != head {
+            // The reports start from the graph of the last run. One from another schema is no
+            // use, so its commit is indexed again; after a rewritten history it is gone.
+            let before = stored(&last.graph.commit)?;
+            if let Some(before) = before.or_else(|| store.built(repo, &last.graph.commit).ok()) {
+                let range = format!("{}..{head}", last.graph.commit);
+                report_commits(store, repo, data, &range, before, &mut log, &mut done)?;
+            }
+        } else if previous.schema == SCHEMA_VERSION {
+            master = Some(last.clone());
         }
     }
-    if let Some((last, commit)) = tags.last() {
-        let title = format!("What the next release brings (since {last})");
-        let report = data.join("diffs/next-release.md");
-        release_report(&report, &title, &stored(commit), &stored(&head))?;
-    }
+    let master = if let Some(master) = master {
+        master
+    } else {
+        let graph = store.built(repo, &head)?;
+        graph.save(&graph_path(data, &head))?;
+        Master {
+            graph: GraphFile::new(&graph),
+            indexed_at: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
+        }
+    };
 
-    let kept = entries.len().saturating_sub(LOG);
-    let tags: Vec<Value> = tags
-        .iter()
-        .map(|(tag, commit)| json!({ "tag": tag, "commit": commit }))
-        .collect();
-    let index = json!({
-        "schema": SCHEMA_VERSION,
-        "master": { "commit": head },
-        "tags": tags,
-        "log": entries.split_off(kept),
-    });
-    let text = serde_json::to_string_pretty(&index)? + "\n";
-    write(&data.join("index.json"), &text)?;
+    log.drain(..log.len().saturating_sub(LOG));
+    let index = Index {
+        schema: SCHEMA_VERSION.into(),
+        tool: Tool {
+            version: env!("CARGO_PKG_VERSION").into(),
+            commit: option_env!("PUMPKIN_CODEGRAPH_COMMIT").map(str::to_string),
+        },
+        master,
+        releases,
+        log,
+    };
+    release_reports(data, &index, current.is_some())?;
     write(&data.join("README.md"), &readme(&index))?;
-    Ok(log)
+    index.write(data)?;
+    remove_old_graphs(data, &index)?;
+    Ok(done)
+}
+
+/// The release tags `HEAD` contains and their commits, oldest first.
+fn release_tags(repo: &Path) -> Result<Vec<(String, String)>> {
+    let sort = "--sort=version:refname";
+    let tags = git(repo, &["tag", "--list", RELEASES, "--merged", "HEAD", sort])?;
+    let tags = tags.lines().filter(|tag| plain(tag));
+    tags.map(|tag| {
+        let commit = git(repo, &["rev-parse", &format!("{tag}^{{commit}}")])?;
+        Ok((tag.to_string(), commit))
+    })
+    .collect()
 }
 
 /// Writes a report for each commit of `range` that changed something since `before`, the
-/// graph of the commit the range starts after. Returns the graph of the last commit.
+/// graph of the commit the range starts after.
 fn report_commits(
+    store: &Store,
     repo: &Path,
     data: &Path,
     range: &str,
     mut before: Graph,
-    open: &impl Fn(&str) -> Result<Graph>,
-    entries: &mut Vec<Value>,
-    log: &mut String,
-) -> Result<Option<Graph>> {
-    // After a rewritten history the old commit is gone: no reports, start over from `HEAD`.
-    let commits =
-        git(repo, &["rev-list", "--first-parent", "--reverse", range]).unwrap_or_default();
+    entries: &mut Vec<LogEntry>,
+    done: &mut String,
+) -> Result<()> {
+    let commits = git(repo, &["rev-list", "--first-parent", "--reverse", range])?;
     let commits: Vec<&str> = commits.lines().collect();
     let shared = commits.len().saturating_sub(REPORTS);
     for (i, commit) in commits.iter().enumerate().skip(shared) {
-        let new = open(commit)?;
+        let new = store.built(repo, commit)?;
         // Square brackets in a subject would end the link it is shown in.
         let subject = git(repo, &["log", "-1", "--format=%s", commit])?
             .replace('[', "(")
@@ -157,12 +153,16 @@ fn report_commits(
             let text = diff::markdown(&title, &before, &new, &sections);
             write(&data.join(report), &text)?;
         }
-        let _ = writeln!(log, "{} {subject}", &commit[..9]);
-        entries
-            .push(json!({ "commit": commit, "date": date, "subject": subject, "report": report }));
+        let _ = writeln!(done, "{} {subject}", &commit[..9]);
+        entries.push(LogEntry {
+            commit: (*commit).to_string(),
+            date,
+            subject,
+            report,
+        });
         before = new;
     }
-    Ok((!commits.is_empty()).then_some(before))
+    Ok(())
 }
 
 /// `feat(x): thing (#5056)` -> 5056.
@@ -178,58 +178,155 @@ fn write(path: &Path, text: &str) -> Result<()> {
     fs::write(path, text).with_context(|| format!("writing {}", path.display()))
 }
 
-fn release_report(report: &Path, title: &str, from: &Path, to: &Path) -> Result<()> {
-    let (a, b) = (
-        Graph::load(from).context("no stored graph")?,
-        Graph::load(to).context("no stored graph")?,
-    );
-    write(report, &diff::markdown(title, &a, &b, &diff::diff(&a, &b)))
+/// Writes the reports between releases, unless `keep` and they are there already, and the one
+/// on what `master` has since the last release.
+fn release_reports(data: &Path, index: &Index, keep: bool) -> Result<()> {
+    let report = |path: PathBuf, title: &str, from: &GraphFile, to: &GraphFile| {
+        let (a, b) = (from.open(data)?, to.open(data)?);
+        write(&path, &diff::markdown(title, &a, &b, &diff::diff(&a, &b)))
+    };
+    for pair in index.releases.windows(2) {
+        let (from, to) = (&pair[0], &pair[1]);
+        let path = data.join(format!("diffs/{}..{}.md", from.tag, to.tag));
+        if !(keep && path.exists()) {
+            let title = format!("Changes from {} to {}", from.tag, to.tag);
+            report(path, &title, &from.graph, &to.graph)?;
+        }
+    }
+    if let Some(last) = index.releases.last() {
+        let title = format!("What the next release brings (since {})", last.tag);
+        let path = data.join("diffs/next-release.md");
+        report(path, &title, &last.graph, &index.master.graph)?;
+    }
+    Ok(())
 }
 
-fn readme(index: &Value) -> String {
-    let mut out = String::from(
-        "# Pumpkin code graph data\n\nWritten by `pumpkin-codegraph update`. Do not edit by hand.\n\n\
-         `graphs/` holds one graph per commit below.\n\n\
-         | ref | commit |\n| --- | --- |\n",
-    );
-    let master = &index["master"];
-    let _ = writeln!(
-        out,
-        "| master | `{}` |",
-        master["commit"].as_str().unwrap_or("")
-    );
-    let tags = index["tags"].as_array().map_or(&[][..], Vec::as_slice);
-    for tag in tags.iter().rev() {
-        let _ = writeln!(
-            out,
-            "| {} | `{}` |",
-            tag["tag"].as_str().unwrap_or(""),
-            tag["commit"].as_str().unwrap_or("")
-        );
+/// Removes the graphs `index` does not name.
+fn remove_old_graphs(data: &Path, index: &Index) -> Result<()> {
+    let kept: HashSet<PathBuf> = index
+        .versions()
+        .map(|(_, graph)| graph_path(data, &graph.commit))
+        .collect();
+    for entry in fs::read_dir(data.join("graphs"))? {
+        let path = entry?.path();
+        if !kept.contains(&path) {
+            fs::remove_file(path)?;
+        }
     }
-    out.push_str("\n## Reports\n\n- [What the next release brings](diffs/next-release.md)\n");
-    for pair in tags.windows(2).rev() {
-        let (a, b) = (
-            pair[0]["tag"].as_str().unwrap_or(""),
-            pair[1]["tag"].as_str().unwrap_or(""),
-        );
+    Ok(())
+}
+
+fn readme(index: &Index) -> String {
+    let mut out = String::from(
+        "# Pumpkin code graphs\n\n\
+         Written by `pumpkin-codegraph update`. Do not edit by hand.\n\n\
+         An unofficial index of the source of [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin), \
+         licensed GPL-3.0-only like the source it quotes.\n\n\
+         `graphs/` holds one graph per commit below. `index.json` has the SHA-256 of the JSON \
+         inside each file.\n\n\
+         | version | commit | date |\n| --- | --- | --- |\n",
+    );
+    for (name, graph) in index.versions() {
+        let date = graph.commit_date.get(..10).unwrap_or("");
+        let _ = writeln!(out, "| {name} | `{}` | {date} |", graph.commit);
+    }
+    out.push_str("\n## Reports\n\n");
+    if !index.releases.is_empty() {
+        out.push_str("- [What the next release brings](diffs/next-release.md)\n");
+    }
+    for pair in index.releases.windows(2).rev() {
+        let (a, b) = (&pair[0].tag, &pair[1].tag);
         let _ = writeln!(out, "- [{a} to {b}](diffs/{a}..{b}.md)");
     }
     out.push_str("\n## Latest commits on master that changed something\n\n");
-    let log = index["log"].as_array().map_or(&[][..], Vec::as_slice);
-    for entry in log
-        .iter()
-        .rev()
-        .filter(|e| e["report"].is_string())
-        .take(LISTED)
-    {
-        let _ = writeln!(
-            out,
-            "- {} [{}]({})",
-            entry["date"].as_str().unwrap_or(""),
-            entry["subject"].as_str().unwrap_or(""),
-            entry["report"].as_str().unwrap_or("")
-        );
+    let reported = index.log.iter().rev().filter_map(|entry| {
+        let report = entry.report.as_ref()?;
+        Some(format!("- {} [{}]({report})", entry.date, entry.subject))
+    });
+    for line in reported.take(LISTED) {
+        let _ = writeln!(out, "{line}");
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::Sandbox;
+
+    /// Every file under `dir` with its content.
+    fn files(dir: &Path) -> Result<Vec<(PathBuf, Vec<u8>)>> {
+        let mut out = Vec::new();
+        for entry in fs::read_dir(dir)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                out.extend(files(&path)?);
+            } else {
+                let content = fs::read(&path)?;
+                out.push((path, content));
+            }
+        }
+        out.sort();
+        Ok(out)
+    }
+
+    #[test]
+    fn a_run_without_new_commits_changes_nothing() -> Result<()> {
+        let sandbox = Sandbox::new()?;
+        sandbox.git(&["tag", "1.0.0"])?;
+        sandbox
+            .git(&["tag", "0/not a release"])
+            .err()
+            .context("git takes no spaces")?;
+        sandbox.git(&["tag", "0/odd"])?;
+        let update = ["update", "../data"];
+        assert_eq!(sandbox.run("pumpkin", &update)?, "indexed 1.0.0\n");
+        let first = files(&sandbox.path("data"))?;
+        let names: Vec<&Path> = first
+            .iter()
+            .filter_map(|(path, _)| path.strip_prefix(sandbox.path("data")).ok())
+            .collect();
+        let commit = sandbox.git(&["rev-parse", "HEAD"])?;
+        assert_eq!(
+            names,
+            [
+                Path::new("README.md"),
+                Path::new("diffs/next-release.md"),
+                Path::new(&format!("graphs/{commit}.json.gz")),
+                Path::new("index.json"),
+            ]
+        );
+        assert_eq!(sandbox.run("pumpkin", &update)?, "");
+        assert!(files(&sandbox.path("data"))? == first, "a file changed");
+        Ok(())
+    }
+
+    #[test]
+    fn a_new_commit_gets_a_report_and_replaces_the_master_graph() -> Result<()> {
+        let sandbox = Sandbox::new()?;
+        let update = ["update", "../data"];
+        sandbox.run("pumpkin", &update)?;
+        let fire = "crates/pumpkin-core/src/net/bedrock/play/inventory_action.rs";
+        fs::write(sandbox.path("pumpkin").join(fire), "")?;
+        let commit = sandbox.commit("fix: stop [a] fire site (#7)")?;
+        let done = sandbox.run("pumpkin", &update)?;
+        assert_eq!(
+            done,
+            format!("{} fix: stop (a) fire site (#7)\n", &commit[..9])
+        );
+
+        let data = sandbox.path("data");
+        let index = Index::read(&data)?;
+        assert_eq!(index.master.graph.commit, commit);
+        let entry = index.log.last().context("a log entry")?;
+        let report = entry.report.as_ref().context("a report")?;
+        assert_eq!(
+            *report,
+            format!("diffs/master/{}-{}-pr7.md", entry.date, &commit[..9])
+        );
+        let report = fs::read_to_string(data.join(report))?;
+        assert!(report.contains("event `PlayerInteractEvent`"), "{report}");
+        assert_eq!(fs::read_dir(data.join("graphs"))?.count(), 1);
+        Ok(())
+    }
 }

@@ -1,18 +1,19 @@
 //! End-to-end checks on a small tree shaped like Pumpkin.
 
-use std::fs::{self, File};
-use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::{fs, iter};
 
-use anyhow::{Context, Result};
-use flate2::read::GzDecoder;
+use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
+use tempfile::TempDir;
 
 use crate::diff::{self, Section};
-use crate::graph::{Graph, s, sha256};
-use crate::{cli, extract, mcp, run, store};
+use crate::graph::{Graph, s};
+use crate::store::{Store, git};
+use crate::{cli, extract, mcp, run};
 
-const FILES: &[(&str, &str)] = &[
+/// The files of the tree.
+pub const FILES: &[(&str, &str)] = &[
     ("Cargo.toml", "[workspace.package]\nversion = \"9.9.9\"\n"),
     (
         "assets/packets.json",
@@ -186,7 +187,8 @@ impl HostPlayer for PluginHostState {
     ),
 ];
 
-fn fixture(dir: &Path) -> Result<()> {
+/// Writes the tree to `dir`.
+pub fn fixture(dir: &Path) -> Result<()> {
     for (path, text) in FILES {
         let full = dir.join(path);
         fs::create_dir_all(full.parent().context("no parent")?)?;
@@ -195,37 +197,62 @@ fn fixture(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Puts the fixture into a git repository and returns its only commit.
-fn checkout(dir: &Path) -> Result<String> {
-    fixture(dir)?;
-    store::git(dir, &["init", "--quiet"])?;
-    store::git(dir, &["add", "--all"])?;
-    commit(dir)
-}
+/// A temporary directory with the tree as a git repository in `pumpkin`. Commands that run in
+/// it keep their cache in `cache`.
+pub struct Sandbox(TempDir);
 
-/// Commits what is staged in `dir` and returns the commit.
-fn commit(dir: &Path) -> Result<String> {
-    store::git(
-        dir,
-        &[
+impl Sandbox {
+    pub fn new() -> Result<Self> {
+        let sandbox = Self(tempfile::tempdir()?);
+        fixture(&sandbox.path("pumpkin"))?;
+        fs::create_dir(sandbox.path("elsewhere"))?;
+        sandbox.git(&["init", "--quiet", "--initial-branch=master"])?;
+        sandbox.commit("feat: first (#1)")?;
+        Ok(sandbox)
+    }
+
+    pub fn path(&self, name: &str) -> PathBuf {
+        self.0.path().join(name)
+    }
+
+    /// Runs git in the checkout.
+    pub fn git(&self, args: &[&str]) -> Result<String> {
+        let user = [
             "-c",
             "user.name=test",
             "-c",
             "user.email=test@example.com",
             "-c",
             "commit.gpgsign=false",
-            "commit",
-            "--quiet",
-            "--message=fixture",
-        ],
-    )?;
-    store::git(dir, &["rev-parse", "HEAD"])
-}
+        ];
+        git(&self.path("pumpkin"), &[&user[..], args].concat())
+    }
 
-/// What `pumpkin-codegraph <args>` prints in `dir`.
-fn run_cli(dir: &Path, args: &[&str]) -> Result<String> {
-    let args = std::iter::once(&"pumpkin-codegraph").chain(args);
-    run(dir, &cli().try_get_matches_from(args)?)
+    /// Commits every change in the checkout and returns the commit.
+    pub fn commit(&self, subject: &str) -> Result<String> {
+        self.git(&["add", "--all"])?;
+        self.commit_staged(subject)
+    }
+
+    pub fn commit_staged(&self, subject: &str) -> Result<String> {
+        self.git(&["commit", "--quiet", "--message", subject])?;
+        self.git(&["rev-parse", "HEAD"])
+    }
+
+    /// What `pumpkin-codegraph <args>` prints when it runs in the directory `dir` of the sandbox.
+    pub fn run(&self, dir: &str, args: &[&str]) -> Result<String> {
+        let args = iter::once(&"pumpkin-codegraph").chain(args);
+        let matches = cli().try_get_matches_from(args)?;
+        run(&self.path(dir), &self.path("cache"), &matches)
+    }
+
+    /// The error of a command that has to fail.
+    pub fn fail(&self, dir: &str, args: &[&str]) -> Result<String> {
+        match self.run(dir, args) {
+            Ok(text) => bail!("{args:?} was accepted and printed {text:?}"),
+            Err(e) => Ok(format!("{e:#}")),
+        }
+    }
 }
 
 fn out_to<'a>(g: &'a Graph, key: &str, kind: &str) -> Vec<&'a str> {
@@ -352,130 +379,17 @@ fn diff_reports_a_lost_fire_site() -> Result<()> {
 
 #[test]
 fn mcp_answers_a_tool_call() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    fixture(dir.path())?;
+    let sandbox = Sandbox::new()?;
+    let store = Store::new(&sandbox.path("pumpkin"), &sandbox.path("cache"), None);
     let notification = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
-    assert!(mcp::handle(dir.path(), &notification).is_none());
+    assert!(mcp::handle(&store, &notification).is_none());
 
     let call = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "fires", "arguments": {"query": "PlayerInteractEvent"}}});
-    let reply = mcp::handle(dir.path(), &call).context("no reply")?;
+    let reply = mcp::handle(&store, &call).context("no reply")?;
     let text = reply["result"]["content"][0]["text"]
         .as_str()
         .context("text")?;
     assert!(text.contains("fires on: java and bedrock"), "{text}");
     assert_eq!(reply["result"]["isError"], false);
-    Ok(())
-}
-
-#[test]
-fn the_same_commit_gives_the_same_sum() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let commit = checkout(dir.path())?;
-    let first = store::index(dir.path(), &commit)?;
-    assert_eq!(store::index(dir.path(), "HEAD")?.sha256, first.sha256);
-
-    let file = dir.path().join("graph.json.gz");
-    first.save(&file)?;
-    let mut json = Vec::new();
-    GzDecoder::new(File::open(&file)?).read_to_end(&mut json)?;
-    assert_eq!(sha256(&json), first.sha256, "the sum is over the JSON");
-    assert!(
-        String::from_utf8(json)?.contains(r#""data":{"crate":"pumpkin_core","path":"#),
-        "maps are sorted"
-    );
-
-    let loaded = Graph::load(&file).context("the stored graph")?;
-    assert_eq!(loaded.sha256, first.sha256);
-    assert_eq!(loaded.meta["commit"], commit);
-    Ok(())
-}
-
-#[test]
-fn index_writes_the_graph_and_prints_its_sum() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let commit = checkout(dir.path())?;
-    let file = dir.path().join("out/graph.json.gz");
-    let out = file.to_str().context("not UTF-8")?;
-    let printed = run_cli(dir.path(), &["index", "--commit", "HEAD", "--out", out])?;
-    let stored = Graph::load(&file).context("the written graph")?;
-    assert_eq!(printed, format!("{}  {commit}\n", stored.sha256));
-    assert_eq!(
-        run_cli(dir.path(), &["index", "--commit", "HEAD"])?,
-        printed
-    );
-    Ok(())
-}
-
-#[cfg(unix)]
-#[test]
-fn a_commit_is_read_without_links_and_names_its_submodules() -> Result<()> {
-    let (dir, outside) = (tempfile::tempdir()?, tempfile::tempdir()?);
-    fs::write(
-        outside.path().join("other.rs"),
-        "pub fn not_in_the_commit() {}",
-    )?;
-    let first = checkout(dir.path())?;
-    std::os::unix::fs::symlink(outside.path(), dir.path().join("crates/link"))?;
-    store::git(dir.path(), &["add", "--all"])?;
-    let wit = "crates/pumpkin-plugin-wit";
-    store::git(dir.path(), &["rm", "-r", "--cached", "--quiet", wit])?;
-    let submodule = format!("160000,{first},{wit}");
-    store::git(
-        dir.path(),
-        &["update-index", "--add", "--cacheinfo", &submodule],
-    )?;
-    commit(dir.path())?;
-
-    let graph = store::index(dir.path(), "HEAD")?;
-    let linked: Vec<&str> = graph
-        .nodes
-        .iter()
-        .filter(|n| n.name == "not_in_the_commit")
-        .map(|n| n.key.as_str())
-        .collect();
-    assert_eq!(linked, [""; 0]);
-    assert_eq!(
-        graph.warnings,
-        ["crates/pumpkin-plugin-wit is a git submodule and is not in this graph"]
-    );
-    Ok(())
-}
-
-#[test]
-fn line_endings_do_not_change_the_graph() -> Result<()> {
-    let (unix, windows) = (tempfile::tempdir()?, tempfile::tempdir()?);
-    fixture(unix.path())?;
-    for (path, text) in FILES {
-        let full = windows.path().join(path);
-        fs::create_dir_all(full.parent().context("no parent")?)?;
-        fs::write(full, text.replace('\n', "\r\n"))?;
-    }
-    let json = |dir: &Path| anyhow::Ok(serde_json::to_string(&extract::index(dir)?)?);
-    assert_eq!(json(windows.path())?, json(unix.path())?);
-    Ok(())
-}
-
-#[test]
-fn refs_cannot_be_git_options() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    checkout(dir.path())?;
-    let long = "a".repeat(129);
-    for spec in [
-        "",
-        "-h",
-        "--help",
-        "--output=stolen",
-        "HEAD HEAD",
-        "HEAD\n",
-        "HEAD..HEAD",
-        "HEAD:assets/packets.json",
-        "../../etc/passwd",
-        &long,
-    ] {
-        let refused = store::index(dir.path(), spec);
-        let message = refused.err().context(format!("{spec:?} was accepted"))?;
-        assert!(message.to_string().contains("is not a"), "{message}");
-    }
-    assert!(!dir.path().join("stolen").exists());
     Ok(())
 }

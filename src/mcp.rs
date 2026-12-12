@@ -3,23 +3,23 @@
 
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
-use std::path::Path;
 
 use anyhow::Result;
 use serde_json::{Map, Value, json};
 
 use crate::query::{self, QUERIES};
+use crate::store::Store;
 
 const PROTOCOL: &str = "2025-06-18";
 
-pub fn serve(repo: &Path, input: impl BufRead, mut output: impl Write) -> Result<()> {
+pub fn serve(store: &Store, input: impl BufRead, mut output: impl Write) -> Result<()> {
     for line in input.lines() {
         let line = line?;
         if line.trim().is_empty() {
             continue;
         }
         let reply = match serde_json::from_str::<Value>(&line) {
-            Ok(msg) => handle(repo, &msg),
+            Ok(msg) => handle(store, &msg),
             Err(e) => Some(error(&Value::Null, -32700, &format!("parse error: {e}"))),
         };
         if let Some(reply) = reply {
@@ -39,7 +39,7 @@ fn ok(id: &Value, result: &Value) -> Value {
 }
 
 /// Answers one message; notifications get no reply.
-pub fn handle(repo: &Path, msg: &Value) -> Option<Value> {
+pub fn handle(store: &Store, msg: &Value) -> Option<Value> {
     let id = msg.get("id")?;
     let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
     let params = msg.get("params").unwrap_or(&Value::Null);
@@ -69,7 +69,7 @@ pub fn handle(repo: &Path, msg: &Value) -> Option<Value> {
                 .flatten()
                 .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
                 .collect();
-            let (text, is_error) = match query::run(repo, name, &args) {
+            let (text, is_error) = match query::run(store, name, &args) {
                 Ok(text) => (text, false),
                 Err(e) => (format!("{e:#}"), true),
             };
@@ -90,10 +90,10 @@ fn tool_list() -> Vec<Value> {
             for arg in *args {
                 props.insert((*arg).to_string(), json!({ "type": "string" }));
             }
-            if *name != "diff" {
+            if !matches!(*name, "refs" | "diff") {
                 props.insert(
                     "ref".into(),
-                    json!({ "type": "string", "description": "Graph to ask: local (the working tree, default), a release tag or any git ref." }),
+                    json!({ "type": "string", "description": "Version to ask, as listed by refs." }),
                 );
             }
             json!({
