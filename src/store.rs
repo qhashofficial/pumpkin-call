@@ -6,12 +6,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::{fs, iter};
 
-use anyhow::{Context, Error, Result, anyhow, bail};
-use tempfile::TempDir;
-
 use crate::data::{DataError, Index, MASTER};
 use crate::extract;
 use crate::graph::{Graph, SCHEMA_VERSION};
+use anyhow::{Context, Error, Result, anyhow, bail};
 
 /// The ref that means the working tree.
 pub const LOCAL: &str = "local";
@@ -19,13 +17,23 @@ pub const LOCAL: &str = "local";
 /// What git calls the release tags of Pumpkin.
 pub const RELEASES: &str = "[0-9]*";
 
+/// Git in the repository `repo`, even inside a hook of another one, and without questions.
+fn git_in(repo: &Path) -> Command {
+    let mut git = Command::new("git");
+    for var in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+    ] {
+        git.env_remove(var);
+    }
+    git.env("GIT_TERMINAL_PROMPT", "0").arg("-C").arg(repo);
+    git
+}
+
 pub fn git(repo: &Path, args: &[&str]) -> Result<String> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args(args)
-        .output()
-        .context("running git")?;
+    let out = git_in(repo).args(args).output().context("running git")?;
     if !out.status.success() {
         bail!(
             "git {} failed: {}",
@@ -155,7 +163,7 @@ impl Store {
                 out.push(Version {
                     name: name.to_string(),
                     commit: graph.commit.clone(),
-                    date: graph.commit_date.chars().take(10).collect(),
+                    date: graph.commit_date.clone(),
                 });
             }
         }
@@ -169,8 +177,7 @@ impl Store {
             out.push_str("local  the working tree of this checkout (used when no ref is given)\n");
         }
         for v in self.versions()? {
-            let commit = v.commit.get(..12).unwrap_or(&v.commit);
-            let _ = writeln!(out, "{}  {commit}  {}", v.name, v.date);
+            let _ = writeln!(out, "{}  {:.12}  {:.10}", v.name, v.commit, v.date);
         }
         if self.checkout.is_some() {
             out.push_str("Any other git ref of this checkout works too.\n");
@@ -195,7 +202,9 @@ pub fn checkout(dir: &Path) -> Result<PathBuf> {
 /// Builds the graph of the commit `spec` names in `repo`.
 pub fn index(repo: &Path, spec: &str) -> Result<Graph> {
     let commit = commit_of(repo, spec)?;
-    let mut graph = extract::index(files_of(repo, &commit)?.path())?;
+    let files = tempfile::tempdir()?;
+    unpack(repo, &commit, files.path())?;
+    let mut graph = extract::index(files.path())?;
     // Git knows only the commit of a submodule, not its files.
     for entry in git(repo, &["ls-tree", "-r", &commit])?.lines() {
         if let Some((_, path)) = entry.split_once('\t')
@@ -220,13 +229,10 @@ fn commit_of(repo: &Path, spec: &str) -> Result<String> {
     Ok(commit)
 }
 
-/// The files of `commit` in a temporary directory. The working tree and the repository
-/// are left alone.
-fn files_of(repo: &Path, commit: &str) -> Result<TempDir> {
-    let dir = tempfile::tempdir()?;
-    let mut archive = Command::new("git")
-        .arg("-C")
-        .arg(repo)
+/// Writes the files of `commit` to the empty directory `dir`. The working tree and the
+/// repository are left alone.
+pub fn unpack(repo: &Path, commit: &str, dir: &Path) -> Result<()> {
+    let mut archive = git_in(repo)
         .args(["archive", commit])
         .stdout(Stdio::piped())
         .spawn()
@@ -234,15 +240,14 @@ fn files_of(repo: &Path, commit: &str) -> Result<TempDir> {
     let unpacked = Command::new("tar")
         .arg("-x")
         .arg("-C")
-        .arg(dir.path())
+        .arg(dir)
         .stdin(archive.stdout.take().context("no output from git")?)
         .status()
         .context("running tar")?;
     if !(archive.wait()?.success() && unpacked.success()) {
         bail!("could not read the files of {commit}");
     }
-    remove_links(dir.path())?;
-    Ok(dir)
+    remove_links(dir)
 }
 
 /// Removes symbolic links, which could lead a reader out of `dir`.

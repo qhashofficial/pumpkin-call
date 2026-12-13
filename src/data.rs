@@ -157,6 +157,15 @@ pub fn plain(name: &str) -> bool {
     (1..=64).contains(&name.len()) && name.chars().all(allowed)
 }
 
+/// Reads everything `index.json` names and returns the index.
+pub fn verify(dir: &Path) -> Result<Index, DataError> {
+    let index = Index::read(dir)?;
+    for (_, graph) in index.versions() {
+        graph.open(dir)?;
+    }
+    Ok(index)
+}
+
 fn hex(text: &str, digits: usize) -> bool {
     text.len() == digits && text.bytes().all(|b| b.is_ascii_hexdigit())
 }

@@ -4,6 +4,7 @@ mod data;
 mod defs;
 mod diff;
 mod extract;
+mod fetch;
 mod graph;
 mod mcp;
 mod query;
@@ -45,6 +46,17 @@ fn cli() -> Command {
         );
     }
     cli.subcommand(Command::new("mcp").about("Serve the queries over MCP on stdin and stdout."))
+        .subcommand(
+            Command::new("fetch")
+                .about("Download the published graphs with git.")
+                .arg(
+                    Arg::new("from")
+                        .long("from")
+                        .value_name("REPOSITORY")
+                        .default_value(fetch::PUBLISHED)
+                        .help("URL or path of a git repository with a `data` branch."),
+                ),
+        )
         .subcommand(
             Command::new("index")
                 .about("Build the graph of one commit and print its SHA-256.")
@@ -101,7 +113,8 @@ fn run(dir: &Path, cache: &Path, matches: &ArgMatches) -> Result<String> {
         return Ok(String::new());
     };
     // `diff` names its two graphs itself, and the server takes a ref with every call.
-    if matches!(name, "refs" | "diff" | "index" | "mcp" | "update") && sub.contains_id("ref") {
+    let asks = !matches!(name, "refs" | "diff" | "fetch" | "index" | "mcp" | "update");
+    if sub.contains_id("ref") && !asks {
         bail!("--ref does not apply to `{name}`");
     }
     let data = sub.get_one::<String>("data").map(String::as_str);
@@ -115,6 +128,7 @@ fn run(dir: &Path, cache: &Path, matches: &ArgMatches) -> Result<String> {
             mcp::serve(&store, io::stdin().lock(), io::stdout().lock())?;
             Ok(String::new())
         }
+        "fetch" => fetch::run(dir, cache, &args["from"]),
         "index" => {
             let graph = store::index(&store::checkout(dir)?, &args["commit"])?;
             if let Some(out) = args.get("out") {
