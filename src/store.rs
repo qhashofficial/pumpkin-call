@@ -51,6 +51,8 @@ pub struct Store {
     data: PathBuf,
     /// Graphs built from commits of a checkout, one file per commit.
     built: PathBuf,
+    /// Whether the graphs handed out keep their comments and descriptions.
+    docs: bool,
 }
 
 /// A name a graph can be asked for by.
@@ -63,7 +65,7 @@ struct Version {
 impl Store {
     /// The graphs of the checkout `dir` is in and the published ones in `cache`, or only those
     /// in `data` if that is given.
-    pub fn new(dir: &Path, cache: &Path, data: Option<&str>) -> Self {
+    pub fn new(dir: &Path, cache: &Path, data: Option<&str>, docs: bool) -> Self {
         Self {
             checkout: if data.is_none() {
                 checkout(dir).ok()
@@ -72,6 +74,7 @@ impl Store {
             },
             data: data.map_or_else(|| cache.join("data"), |data| dir.join(data)),
             built: cache.join("graphs"),
+            docs,
         }
     }
 
@@ -84,7 +87,16 @@ impl Store {
         }
     }
 
+    /// The graph a ref names.
     pub fn open(&self, spec: &str) -> Result<Graph> {
+        let mut graph = self.find(spec)?;
+        if !self.docs {
+            graph.nodes.iter_mut().for_each(|n| n.doc.clear());
+        }
+        Ok(graph)
+    }
+
+    fn find(&self, spec: &str) -> Result<Graph> {
         if let Some(repo) = &self.checkout {
             if spec == LOCAL {
                 return extract::index(repo)?.seal();
@@ -137,7 +149,7 @@ impl Store {
         Ok(graph)
     }
 
-    /// The names [`Self::open`] knows: those of the checkout first, then the published ones it lacks.
+    /// The names of graphs: those of the checkout first, then the published ones it lacks.
     fn versions(&self) -> Result<Vec<Version>> {
         let mut out: Vec<Version> = Vec::new();
         if let Some(repo) = &self.checkout {

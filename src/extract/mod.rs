@@ -59,7 +59,11 @@ fn index_here(root: &Path) -> Result<Graph> {
     }
     sanitize::graph(&mut graph);
     graph.finish();
+    let version = env!("CARGO_PKG_VERSION");
     graph.meta.insert("schema".into(), SCHEMA_VERSION.into());
+    graph
+        .meta
+        .insert("pumpkin-codegraph".into(), version.into());
     Ok(graph)
 }
 

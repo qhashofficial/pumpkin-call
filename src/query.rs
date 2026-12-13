@@ -7,7 +7,7 @@ use anyhow::{Result, bail};
 use serde_json::Value;
 
 use crate::diff;
-use crate::extract::{platform_summary, platforms};
+use crate::extract::{platform_summary, platforms, short};
 use crate::graph::{Edge, Graph, Node, s};
 use crate::store::Store;
 
@@ -76,17 +76,19 @@ pub const QUERIES: [(&str, &str, &[&str]); 12] = [
 ];
 
 /// Answers one query. `args` holds its arguments by name, plus `ref` for the graph to ask.
+/// The answer starts with the graph it came from and ends with what the index could not read.
 pub fn run(store: &Store, name: &str, args: &HashMap<String, String>) -> Result<String> {
     let arg = |key: &str| args.get(key).map_or("", String::as_str);
     if name == "refs" {
         return store.refs();
     }
     if name == "diff" {
-        let a = store.open(arg("from"))?;
-        let b = store.open(arg("to"))?;
-        let title = format!("Changes from {} to {}", arg("from"), arg("to"));
+        let (from, to) = (arg("from"), arg("to"));
+        let (a, b) = (store.open(from)?, store.open(to)?);
+        let title = format!("Changes from {from} to {to}");
         let report = diff::markdown(&title, &a, &b, &diff::diff(&a, &b));
-        return Ok(report + &warnings(&a) + &warnings(&b));
+        let body = format!("from {}to   {}{report}", header(from, &a), header(to, &b));
+        return Ok(limited(&body, &(warnings(&a) + &warnings(&b))));
     }
     let q = arg("query");
     if !QUERIES.iter().any(|(query, ..)| *query == name) {
@@ -95,10 +97,9 @@ pub fn run(store: &Store, name: &str, args: &HashMap<String, String>) -> Result<
     if q.is_empty() {
         bail!("`{name}` needs a name to look for");
     }
-    let g = store.open(
-        args.get("ref")
-            .map_or_else(|| store.default_ref(), String::as_str),
-    )?;
+    let spec = args.get("ref").map(String::as_str);
+    let spec = spec.unwrap_or_else(|| store.default_ref());
+    let g = store.open(spec)?;
     let answer = match name {
         "card" => cards(&g, q, &[]),
         "callers" => relations(&g, q, true),
@@ -109,15 +110,56 @@ pub fn run(store: &Store, name: &str, args: &HashMap<String, String>) -> Result<
         "config" => cards(&g, q, &["config"]),
         "command" => cards(&g, q.trim_start_matches('/'), &["command", "permission"]),
         "data" => cards(&g, q, &["data_table"]),
-        _ => list(&find(&g, q, &[])),
+        _ => match find(&g, q, &[]) {
+            found if found.is_empty() => nothing(q),
+            found => list(&found),
+        },
     };
-    Ok(answer + &warnings(&g))
+    Ok(limited(&(header(spec, &g) + &answer), &warnings(&g)))
 }
+
+/// Which graph an answer came from.
+fn header(spec: &str, g: &Graph) -> String {
+    let meta = |key: &str| g.meta.get(key).map_or("", String::as_str);
+    let commit = match meta("commit") {
+        "" => "working tree".to_string(),
+        commit => format!("{commit:.12} · committed {:.10}", meta("commit_date")),
+    };
+    let (sum, tool) = (&g.sha256, meta("pumpkin-codegraph"));
+    format!(
+        "pumpkin {spec} @ {commit} · graph sha256:{sum:.16} · built by pumpkin-codegraph {tool}\n"
+    )
+}
+
+/// Bytes of an answer.
+const LIMIT: usize = 32 * 1024;
+
+/// `body` and `tail`, without the last lines of `body` if both are more than an answer holds.
+fn limited(body: &str, tail: &str) -> String {
+    if body.len() + tail.len() <= LIMIT {
+        return format!("{body}{tail}");
+    }
+    let note = |lines: usize| {
+        let kb = LIMIT / 1024;
+        format!("… {lines} more lines left out, an answer has at most {kb} KB\n")
+    };
+    let room = LIMIT - tail.len() - note(body.lines().count()).len();
+    let end = body.floor_char_boundary(room);
+    let end = body[..end].rfind('\n').map_or(0, |at| at + 1);
+    let left_out = body[end..].lines().count();
+    format!("{}{}{tail}", &body[..end], note(left_out))
+}
+
+/// Warnings shown below an answer; the rest are counted.
+const WARNINGS: usize = 10;
 
 fn warnings(g: &Graph) -> String {
     let mut out = String::new();
-    for warning in &g.warnings {
-        let _ = writeln!(out, "warning: {warning}");
+    for warning in g.warnings.iter().take(WARNINGS) {
+        let _ = writeln!(out, "warning: {}", short(warning));
+    }
+    if g.warnings.len() > WARNINGS {
+        let _ = writeln!(out, "warning: {} more", g.warnings.len() - WARNINGS);
     }
     out
 }
@@ -186,6 +228,17 @@ fn find<'a>(g: &'a Graph, query: &str, kinds: &[&str]) -> Vec<&'a Node> {
     };
     out.sort_by_key(|n| (rank(n), n.name.len(), n.key.clone()));
     out
+}
+
+/// Characters shown of a signature or a value.
+const SHOWN: usize = 2000;
+
+/// `text`, or its start and its length.
+fn start(text: &str) -> String {
+    text.char_indices().nth(SHOWN).map_or_else(
+        || text.to_string(),
+        |(end, _)| format!("{}… ({} characters)", &text[..end], text.chars().count()),
+    )
 }
 
 fn loc(file: &str, line: u32) -> String {
@@ -269,7 +322,7 @@ fn card(g: &Graph, n: &Node) -> String {
         let _ = writeln!(out, "  at {}", loc(&n.file, n.line));
     }
     if !n.signature.is_empty() {
-        let _ = writeln!(out, "  {}", n.signature);
+        let _ = writeln!(out, "  {}", start(&n.signature));
     }
     if !n.doc.is_empty() {
         let _ = writeln!(out, "{}", indent(&n.doc, "  /// "));
@@ -289,7 +342,7 @@ fn card(g: &Graph, n: &Node) -> String {
     for (k, v) in data {
         let text = value(v);
         if !text.is_empty() {
-            let _ = writeln!(out, "  {k}: {text}");
+            let _ = writeln!(out, "  {k}: {}", start(&text));
         }
     }
     let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -318,11 +371,15 @@ fn card(g: &Graph, n: &Node) -> String {
     out
 }
 
+fn nothing(query: &str) -> String {
+    format!("nothing matches `{query}`\n")
+}
+
 /// Cards for the best matches, or a list when there are many.
 fn cards(g: &Graph, query: &str, kinds: &[&str]) -> String {
     let found = find(g, query, kinds);
     match found.len() {
-        0 => format!("nothing matches `{query}`\n"),
+        0 => nothing(query),
         1..=CARDS => found
             .iter()
             .map(|n| card(g, n))
@@ -332,6 +389,7 @@ fn cards(g: &Graph, query: &str, kinds: &[&str]) -> String {
     }
 }
 
+/// One line for each node.
 fn list(nodes: &[&Node]) -> String {
     let mut out = String::new();
     for n in nodes.iter().take(LISTED) {
@@ -353,7 +411,7 @@ fn list(nodes: &[&Node]) -> String {
 fn relations(g: &Graph, query: &str, incoming: bool) -> String {
     let found = find(g, query, &[]);
     let Some(n) = found.first() else {
-        return format!("nothing matches `{query}`\n");
+        return nothing(query);
     };
     let mut out = format!("{} {}  {}\n", n.kind, n.name, loc(&n.file, n.line));
     let edges: Vec<&Edge> = if incoming {
@@ -503,5 +561,148 @@ fn packet(g: &Graph, query: &str) -> String {
             }
             out
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::tests::Sandbox;
+
+    /// The sum `pumpkin-codegraph index` prints for `HEAD`.
+    fn sum(sandbox: &Sandbox) -> Result<String> {
+        let printed = sandbox.run("pumpkin", &["index", "--commit", "HEAD"])?;
+        Ok(printed.chars().take(16).collect())
+    }
+
+    #[test]
+    fn a_search_without_a_match_says_so() -> Result<()> {
+        let answer = Sandbox::new()?.run("pumpkin", &["search", "nowhere"])?;
+        assert!(
+            answer.ends_with("\nnothing matches `nowhere`\n"),
+            "{answer}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn an_answer_starts_with_the_graph_it_came_from() -> Result<()> {
+        let sandbox = Sandbox::new()?;
+        sandbox.git(&["tag", "1.0.0"])?;
+        sandbox.run("pumpkin", &["update", "../data"])?;
+        let commit = sandbox.git(&["rev-parse", "--short=12", "HEAD"])?;
+        let date = sandbox.git(&["log", "-1", "--format=%cs"])?;
+        let header = |name: &str| -> Result<String> {
+            Ok(format!(
+                "pumpkin {name} @ {commit} · committed {date} · graph sha256:{} · built by pumpkin-codegraph {}\n",
+                sum(&sandbox)?,
+                env!("CARGO_PKG_VERSION")
+            ))
+        };
+        for query in [
+            ["fires", "PlayerInteractEvent"],
+            ["search", "nothing like this"],
+        ] {
+            let head = sandbox.run("pumpkin", &[&["--ref", "HEAD"], &query[..]].concat())?;
+            assert!(head.starts_with(&header("HEAD")?), "{head}");
+            let release = [&["--data", "../data", "--ref", "1.0.0"], &query[..]].concat();
+            let release = sandbox.run("elsewhere", &release)?;
+            assert!(release.starts_with(&header("1.0.0")?), "{release}");
+            // The same graph gives the same text, wherever it came from.
+            assert!(head.lines().skip(1).eq(release.lines().skip(1)));
+        }
+
+        let local = sandbox.run("pumpkin", &["fires", "PlayerInteractEvent"])?;
+        assert!(
+            local.starts_with("pumpkin local @ working tree · graph sha256:"),
+            "{local}"
+        );
+
+        let diff = sandbox.run("pumpkin", &["diff", "1.0.0", "HEAD"])?;
+        let both = format!("from {}to   {}", header("1.0.0")?, header("HEAD")?);
+        assert!(diff.starts_with(&both), "{diff}");
+        Ok(())
+    }
+
+    #[test]
+    fn no_docs_leaves_out_every_comment() -> Result<()> {
+        let sandbox = Sandbox::new()?;
+        // An event, a packet, a config key, a WIT function, a command and a permission.
+        for (query, name, text) in [
+            ("card", "PlayerInteractEvent", "Fired when a player clicks."),
+            ("packet", "use_item", "Sent when the player uses"),
+            ("config", "view_distance", "How far players see."),
+            ("wit", "set-skin", "Updates the skin."),
+            ("command", "time", "Query the time."),
+            (
+                "card",
+                "permission:minecraft:command.time",
+                "Query the time.",
+            ),
+        ] {
+            let with = sandbox.run("pumpkin", &[query, name])?;
+            assert!(with.contains(&format!("  /// {text}")), "{with}");
+            let without = sandbox.run("pumpkin", &["--no-docs", query, name])?;
+            let expected: Vec<&str> = with.lines().filter(|l| !l.starts_with("  /// ")).collect();
+            assert_eq!(without.lines().collect::<Vec<_>>(), expected);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_long_answer_is_cut_and_says_so() {
+        let lines: Vec<String> = (0..4000).map(|i| format!("line {i}\n")).collect();
+        let cut = limited(&lines.concat(), "warning: kept\n");
+        let shown = cut.lines().filter(|l| l.starts_with("line ")).count();
+        assert!(
+            cut.len() <= LIMIT && cut.len() > LIMIT - 20,
+            "{}",
+            cut.len()
+        );
+        let end = format!(
+            "\nline {}\n… {} more lines left out, an answer has at most 32 KB\nwarning: kept\n",
+            shown - 1,
+            4000 - shown
+        );
+        assert!(cut.ends_with(&end), "{}", &cut[cut.len() - 200..]);
+        assert_eq!(limited("short\n", "warning: a\n"), "short\nwarning: a\n");
+    }
+
+    #[test]
+    fn a_long_signature_leaves_room_for_the_rest() -> Result<()> {
+        let sandbox = Sandbox::new()?;
+        let cases: Vec<String> = (0..5000).map(|i| format!("case-number-{i}")).collect();
+        let wit = format!(
+            "package pumpkin:plugin@0.2.1;\ninterface sounds {{\n  enum sound {{ {} }}\n}}\n",
+            cases.join(", ")
+        );
+        fs::write(
+            sandbox.path("pumpkin/crates/pumpkin-plugin-wit/v0.2/sounds.wit"),
+            wit,
+        )?;
+        let answer = sandbox.run("pumpkin", &["wit", "sound"])?;
+        assert!(
+            answer.contains("  enum sound { case-number-0, "),
+            "{answer}"
+        );
+        assert!(answer.contains(" characters)\n"), "{answer}");
+        assert!(answer.contains("\n  interface: sounds\n"), "{answer}");
+        assert!(answer.len() < 4000, "{}", answer.len());
+        Ok(())
+    }
+
+    #[test]
+    fn many_warnings_are_counted() {
+        let mut g = Graph::default();
+        g.warnings = (0..15)
+            .map(|i| format!("{i} {}", "x".repeat(500)))
+            .collect();
+        let text = warnings(&g);
+        assert_eq!(text.lines().count(), 11);
+        assert!(text.starts_with("warning: 0 xxx"), "{text}");
+        assert!(text.ends_with("warning: 5 more\n"), "{text}");
+        assert!(text.len() < 2000, "{}", text.len());
     }
 }

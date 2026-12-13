@@ -408,7 +408,7 @@ fn diff_reports_a_lost_fire_site() -> Result<()> {
 #[test]
 fn mcp_answers_a_tool_call() -> Result<()> {
     let sandbox = Sandbox::new()?;
-    let store = Store::new(&sandbox.path("pumpkin"), &sandbox.path("cache"), None);
+    let store = Store::new(&sandbox.path("pumpkin"), &sandbox.path("cache"), None, true);
     let notification = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
     assert!(mcp::handle(&store, &notification).is_none());
 

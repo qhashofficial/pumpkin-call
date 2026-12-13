@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
-use clap::{Arg, ArgMatches, Command};
+use clap::{Arg, ArgAction, ArgMatches, Command};
 
 use store::Store;
 
@@ -32,6 +32,13 @@ fn cli() -> Command {
         .arg(Arg::new("ref").long("ref").global(true).help(
             "Version to ask, as listed by `refs`. Default: the working tree of the Pumpkin checkout you are in, or `master` elsewhere.",
         ))
+        .arg(
+            Arg::new("no-docs")
+                .long("no-docs")
+                .global(true)
+                .action(ArgAction::SetTrue)
+                .help("Answer without the comments and descriptions of Pumpkin's authors."),
+        )
         .arg(
             Arg::new("data")
                 .long("data")
@@ -119,10 +126,13 @@ fn run(dir: &Path, cache: &Path, matches: &ArgMatches) -> Result<String> {
         bail!("--ref does not apply to `{name}`");
     }
     let data = sub.get_one::<String>("data").map(String::as_str);
-    let store = Store::new(dir, cache, data);
+    let store = Store::new(dir, cache, data, !sub.get_flag("no-docs"));
     let args: HashMap<String, String> = sub
         .ids()
-        .filter_map(|id| Some((id.to_string(), sub.get_one::<String>(id.as_str())?.clone())))
+        .filter_map(|id| {
+            let value = sub.try_get_one::<String>(id.as_str()).ok()??;
+            Some((id.to_string(), value.clone()))
+        })
         .collect();
     match name {
         "mcp" => {
