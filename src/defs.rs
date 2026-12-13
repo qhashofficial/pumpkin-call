@@ -453,7 +453,7 @@ fn struct_def(file: &SourceFile, s: &syn::ItemStruct) -> StructDef {
         sig: file
             .text
             .get(start.byte_range().start..end)
-            .map(source::norm)
+            .map(source::code)
             .unwrap_or_default(),
         attrs,
         derives,

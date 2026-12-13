@@ -20,7 +20,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 /// Bumped when the same source gives a different graph, so stored graphs are rebuilt.
-pub const SCHEMA_VERSION: &str = "3";
+pub const SCHEMA_VERSION: &str = "4";
 
 /// The most bytes of JSON a graph file may hold.
 const MAX_JSON: u64 = 200_000_000;
@@ -120,8 +120,12 @@ impl Graph {
         list.iter().map(|&i| &self.edges[i])
     }
 
-    /// Drops edges whose ends are missing, then sorts for stable output.
+    /// Drops double nodes and edges whose ends are missing, and sorts for stable output.
     pub fn finish(&mut self) {
+        self.nodes
+            .sort_by(|a, b| (&a.kind, &a.key).cmp(&(&b.kind, &b.key)));
+        self.nodes.dedup_by(|a, b| a.key == b.key);
+        self.reindex();
         let index = &self.index;
         self.edges
             .retain(|e| index.contains_key(&e.src) && index.contains_key(&e.dst));
@@ -136,8 +140,6 @@ impl Graph {
                 && a.file == b.file
                 && a.line == b.line
         });
-        self.nodes
-            .sort_by(|a, b| (&a.kind, &a.key).cmp(&(&b.kind, &b.key)));
         self.reindex();
     }
 

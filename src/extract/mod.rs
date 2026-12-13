@@ -21,6 +21,7 @@ use syn::{Expr, spanned::Spanned};
 
 use crate::defs::{Defs, StructDef};
 use crate::graph::{Graph, SCHEMA_VERSION};
+use crate::sanitize;
 use crate::source::{Source, SourceFile};
 
 /// Characters of source text kept when a site is shown.
@@ -56,6 +57,7 @@ fn index_here(root: &Path) -> Result<Graph> {
     for f in defs.fns.iter().filter(|f| !f.from_macro) {
         defs.fn_node(&mut graph, &f.key);
     }
+    sanitize::graph(&mut graph);
     graph.finish();
     graph.meta.insert("schema".into(), SCHEMA_VERSION.into());
     Ok(graph)

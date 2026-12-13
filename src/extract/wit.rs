@@ -12,7 +12,7 @@ use wit_parser::{FunctionKind, Resolve, Stability, TypeDefKind};
 use super::obj;
 use crate::defs::Defs;
 use crate::graph::{Edge, Graph, Node};
-use crate::source::{Source, norm, rel_path};
+use crate::source::{Source, code, rel_path};
 
 pub fn extract(src: &Source, defs: &Defs, g: &mut Graph) {
     let base = src.root.join("crates/pumpkin-plugin-wit");
@@ -204,15 +204,15 @@ fn wit_text(lines: &[String], line: u32) -> String {
     let mut out = String::new();
     let mut depth = 0i32;
     for l in lines.iter().skip(line.saturating_sub(1) as usize) {
-        let code = l.split("//").next().unwrap_or("");
-        out.push_str(code.trim());
+        let l = l.split("//").next().unwrap_or("");
+        out.push_str(l.trim());
         out.push(' ');
-        depth += code.matches('{').count() as i32 - code.matches('}').count() as i32;
-        if depth <= 0 && (code.trim_end().ends_with(';') || code.contains('}')) {
+        depth += l.matches('{').count() as i32 - l.matches('}').count() as i32;
+        if depth <= 0 && (l.trim_end().ends_with(';') || l.contains('}')) {
             break;
         }
     }
-    norm(&out)
+    code(&out)
 }
 
 /// Links every method of a `Host*` trait impl in the Wasm host crates to its WIT function.

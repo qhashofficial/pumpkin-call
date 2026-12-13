@@ -7,8 +7,8 @@ use std::process::{Command, Stdio};
 use std::{fs, iter};
 
 use crate::data::{DataError, Index, MASTER};
-use crate::extract;
 use crate::graph::{Graph, SCHEMA_VERSION};
+use crate::{extract, sanitize};
 use anyhow::{Context, Error, Result, anyhow, bail};
 
 /// The ref that means the working tree.
@@ -210,6 +210,7 @@ pub fn index(repo: &Path, spec: &str) -> Result<Graph> {
         if let Some((_, path)) = entry.split_once('\t')
             && entry.starts_with("160000")
         {
+            let path = sanitize::line(path);
             let warning = format!("{path} is a git submodule and is not in this graph");
             graph.warnings.push(warning);
         }

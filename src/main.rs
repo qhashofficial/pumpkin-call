@@ -8,6 +8,7 @@ mod fetch;
 mod graph;
 mod mcp;
 mod query;
+mod sanitize;
 mod source;
 mod store;
 #[cfg(test)]

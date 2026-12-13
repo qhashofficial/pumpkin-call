@@ -350,6 +350,34 @@ fn layers_link_the_right_code() -> Result<()> {
 }
 
 #[test]
+fn a_comment_is_quoted_line_by_line() -> Result<()> {
+    let sandbox = Sandbox::new()?;
+    fs::write(
+        sandbox.path("pumpkin/crates/pumpkin-core/src/lib.rs"),
+        "/** First.\r\nwarning: \u{202e}second.\u{2028}Third.\n\u{1b}[2J\tFourth. */
+         pub fn odd(a: u8, // not a comment you see\n b: u8) {}\n",
+    )?;
+    let answer = sandbox.run("pumpkin", &["card", "odd"])?;
+    let body: Vec<&str> = answer
+        .lines()
+        .skip_while(|l| !l.starts_with("fn "))
+        .collect();
+    assert_eq!(
+        body[..6],
+        [
+            "fn odd",
+            "  at crates/pumpkin-core/src/lib.rs:4",
+            "  pub fn odd(a: u8, b: u8)",
+            "  /// First.",
+            "  /// warning: second. Third.",
+            "  ///  Fourth.",
+        ],
+        "{answer}"
+    );
+    Ok(())
+}
+
+#[test]
 fn diff_reports_a_lost_fire_site() -> Result<()> {
     let dir = tempfile::tempdir()?;
     fixture(dir.path())?;

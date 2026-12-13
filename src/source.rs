@@ -2,10 +2,11 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use proc_macro2::Span;
+use proc_macro2::{Span, TokenStream, TokenTree};
 use quote::ToTokens;
 use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
@@ -251,7 +252,7 @@ impl SourceFile {
 
     pub fn snippet(&self, span: Span) -> String {
         let range = span.byte_range();
-        self.text.get(range).map(norm).unwrap_or_default()
+        self.text.get(range).map(code).unwrap_or_default()
     }
 
     /// The signature as written, from the visibility to the end of the return type.
@@ -261,7 +262,7 @@ impl SourceFile {
             v => v.span(),
         };
         let range = start.byte_range().start..sig.span().byte_range().end;
-        self.text.get(range).map(norm).unwrap_or_default()
+        self.text.get(range).map(code).unwrap_or_default()
     }
 }
 
@@ -277,8 +278,47 @@ fn module_of(rel: &str) -> Vec<String> {
     parts
 }
 
+/// `text`, a piece of Rust or WIT, on one line and without comments.
+pub fn code(text: &str) -> String {
+    let commented = text.contains("//") || text.contains("/*");
+    let Some(tokens) = commented.then(|| text.parse().ok()).flatten() else {
+        return norm(text);
+    };
+    let mut ranges = Vec::new();
+    token_ranges(text, tokens, &mut ranges);
+    let mut out = String::new();
+    let mut end = 0;
+    for range in ranges {
+        // Whatever stood between two tokens becomes a space.
+        if range.start > end {
+            out.push(' ');
+        }
+        end = range.end;
+        out.push_str(&text[range]);
+    }
+    norm(&out)
+}
+
+/// Where the tokens are in `text`. Comments are no tokens, and doc comments are left out.
+fn token_ranges(text: &str, tokens: TokenStream, out: &mut Vec<Range<usize>>) {
+    for token in tokens {
+        let range = token.span().byte_range();
+        // Each token of a doc comment has the whole comment as its place.
+        if text[range.clone()].starts_with("//") || text[range.clone()].starts_with("/*") {
+            continue;
+        }
+        if let TokenTree::Group(group) = token {
+            out.push(group.span_open().byte_range());
+            token_ranges(text, group.stream(), out);
+            out.push(group.span_close().byte_range());
+        } else {
+            out.push(range);
+        }
+    }
+}
+
 /// Collapses runs of whitespace into single spaces.
-pub fn norm(s: &str) -> String {
+fn norm(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -635,4 +675,32 @@ pub fn macro_body(m: &syn::Macro) -> Option<Vec<Stmt>> {
 /// The arguments of a macro call written as a comma-separated list of expressions.
 pub fn comma_list(m: &syn::Macro) -> Option<Punctuated<Expr, Token![,]>> {
     m.parse_body_with(Punctuated::parse_terminated).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn code_is_one_line_without_comments() {
+        for (text, expected) in [
+            ("pub fn a(\n    x: u8,\n) -> u8", "pub fn a( x: u8, ) -> u8"),
+            (
+                "fn b(\n    x: u8, // the first\n    /* the /* nested */ second */ y: &'a str,\n) -> char",
+                "fn b( x: u8, y: &'a str, ) -> char",
+            ),
+            ("fn c(\n    /// The text.\n    x: u8,\n)", "fn c( x: u8, )"),
+            (
+                "f(\"https://a.b/*c*/\", '/', r#\"//\"#) // last",
+                "f(\"https://a.b/*c*/\", '/', r#\"//\"#)",
+            ),
+            ("a/b", "a/b"),
+            (
+                "record r { a: u8, /* note */ b-c: %type }",
+                "record r { a: u8, b-c: %type }",
+            ),
+        ] {
+            assert_eq!(code(text), expected);
+        }
+    }
 }

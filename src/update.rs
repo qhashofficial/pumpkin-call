@@ -13,9 +13,9 @@ use anyhow::{Context, Result};
 use crate::data::{
     DataError, GraphFile, Index, LogEntry, Master, Release, Tool, graph_path, plain,
 };
-use crate::diff;
 use crate::graph::{Graph, SCHEMA_VERSION};
 use crate::store::{RELEASES, Store, git};
+use crate::{diff, sanitize};
 
 /// Merged pull requests are linked here.
 const PULLS: &str = "https://github.com/Pumpkin-MC/Pumpkin/pull/";
@@ -128,21 +128,22 @@ fn report_commits(
     let shared = commits.len().saturating_sub(REPORTS);
     for (i, commit) in commits.iter().enumerate().skip(shared) {
         let new = store.built(repo, commit)?;
-        // Square brackets in a subject would end the link it is shown in.
-        let subject = git(repo, &["log", "-1", "--format=%s", commit])?
-            .replace('[', "(")
-            .replace(']', ")");
+        let subject = sanitize::line(&git(repo, &["log", "-1", "--format=%s", commit])?);
         let date = git(repo, &["log", "-1", "--format=%cs", commit])?;
         let pr = pr_number(&subject);
         let title = match pr {
             _ if i == shared && shared > 0 => {
-                format!("{} commits on master up to {subject}", shared + 1)
+                format!(
+                    "{} commits on master up to {}",
+                    shared + 1,
+                    escape(&subject)
+                )
             }
             Some(n) => {
                 let plain = subject.trim_end_matches(&format!("(#{n})")).trim_end();
-                format!("[#{n}]({PULLS}{n}) {plain}")
+                format!("[#{n}]({PULLS}{n}) {}", escape(plain))
             }
-            None => subject.clone(),
+            None => escape(&subject),
         };
         let sections = diff::diff(&before, &new);
         let report = sections.iter().any(|s| !s.is_empty()).then(|| {
@@ -163,6 +164,18 @@ fn report_commits(
         before = new;
     }
     Ok(())
+}
+
+/// Text that is shown as it is in Markdown.
+fn escape(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.chars() {
+        if r"\`*[]<>".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// `feat(x): thing (#5056)` -> 5056.
@@ -241,7 +254,8 @@ fn readme(index: &Index) -> String {
     out.push_str("\n## Latest commits on master that changed something\n\n");
     let reported = index.log.iter().rev().filter_map(|entry| {
         let report = entry.report.as_ref()?;
-        Some(format!("- {} [{}]({report})", entry.date, entry.subject))
+        let subject = escape(&entry.subject);
+        Some(format!("- {} [{subject}]({report})", entry.date))
     });
     for line in reported.take(LISTED) {
         let _ = writeln!(out, "{line}");
@@ -308,17 +322,17 @@ mod tests {
         sandbox.run("pumpkin", &update)?;
         let fire = "crates/pumpkin-core/src/net/bedrock/play/inventory_action.rs";
         fs::write(sandbox.path("pumpkin").join(fire), "")?;
-        let commit = sandbox.commit("fix: stop [a] fire site (#7)")?;
+        let subject = "fix: stop [a](http://b.c) \u{1b}[31m`Vec<u8>` ![x] fire\u{202e} site (#7)";
+        let commit = sandbox.commit(subject)?;
         let done = sandbox.run("pumpkin", &update)?;
-        assert_eq!(
-            done,
-            format!("{} fix: stop (a) fire site (#7)\n", &commit[..9])
-        );
+        let clean = "fix: stop [a](http://b.c) `Vec<u8>` ![x] fire site (#7)";
+        assert_eq!(done, format!("{} {clean}\n", &commit[..9]));
 
         let data = sandbox.path("data");
         let index = Index::read(&data)?;
         assert_eq!(index.master.graph.commit, commit);
         let entry = index.log.last().context("a log entry")?;
+        assert_eq!(entry.subject, clean);
         let report = entry.report.as_ref().context("a report")?;
         assert_eq!(
             *report,
@@ -326,6 +340,15 @@ mod tests {
         );
         let report = fs::read_to_string(data.join(report))?;
         assert!(report.contains("event `PlayerInteractEvent`"), "{report}");
+        // Nothing in a subject is markup where it is shown.
+        let shown = r"fix: stop \[a\](http://b.c) \`Vec\<u8\>\` !\[x\] fire site";
+        let title = format!("# [#7]({PULLS}7) {shown}\n");
+        assert!(report.starts_with(&title), "{report}");
+        let readme = fs::read_to_string(data.join("README.md"))?;
+        assert!(
+            readme.contains(&format!("[{shown} (#7)](diffs/master/")),
+            "{readme}"
+        );
         assert_eq!(fs::read_dir(data.join("graphs"))?.count(), 1);
         Ok(())
     }
