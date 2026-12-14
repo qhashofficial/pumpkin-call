@@ -9,69 +9,82 @@ use serde_json::Value;
 use crate::diff;
 use crate::extract::{platform_summary, platforms, short};
 use crate::graph::{Edge, Graph, Node, s};
+use crate::sanitize::{TEXT, cut};
 use crate::store::Store;
 
-/// Name, description and arguments of every query.
-pub const QUERIES: [(&str, &str, &[&str]); 12] = [
+/// Name, description, required and optional arguments of every query.
+pub const QUERIES: [(&str, &str, &[&str], &[&str]); 12] = [
     (
         "refs",
         "Versions of Pumpkin this server can answer about, with commit and date.",
+        &[],
         &[],
     ),
     (
         "card",
         "Everything about a symbol: event, packet, WIT function, config key, command, block, item, mob, AI goal, data table, SDK item or function. Location, signature, doc and all relations.",
         &["query"],
+        &[],
     ),
     (
         "callers",
         "What points at a symbol: fire sites of an event, readers of a config key, packets a handler serves, WIT functions a host method implements.",
         &["query"],
+        &[],
     ),
     (
         "callees",
         "What a symbol points at: a packet's handler, the events a function fires, a command's executors.",
         &["query"],
+        &[],
     ),
     (
         "fires",
         "Every place a plugin event is built and fired, grouped by Java, Bedrock, common code and plugin host, with the enum cases used.",
         &["query"],
+        &[],
     ),
     (
         "packet",
         "Java or Bedrock packet by vanilla name, struct name, constant or id (64 or 0x40): id, protocol, struct, handler.",
         &["query"],
+        &[],
     ),
     (
         "wit",
         "WIT plugin API function or type and the host method that implements it.",
         &["query"],
+        &[],
     ),
     (
         "config",
         "Config key (full or partial, like view_distance) with type, default and the code that reads it.",
         &["query"],
+        &[],
     ),
     (
         "command",
         "Built-in command with permission, default level, executors and registration.",
         &["query"],
+        &[],
     ),
     (
         "data",
         "Generated pumpkin-data module and the code that uses it.",
         &["query"],
+        &[],
     ),
     (
         "search",
         "Nodes whose name or key contains the text.",
         &["query"],
+        &[],
     ),
     (
         "diff",
-        "Changes between two versions: WIT, SDK, events, packets, config, commands, registries.",
+        "Changes between two versions: WIT, SDK, events, packets, config, commands, registries. Without a section it returns the counts per section.",
         &["from", "to"],
+        &["section", "page"],
     ),
 ];
 
@@ -85,9 +98,13 @@ pub fn run(store: &Store, name: &str, args: &HashMap<String, String>) -> Result<
     if name == "diff" {
         let (from, to) = (arg("from"), arg("to"));
         let (a, b) = (store.open(from)?, store.open(to)?);
-        let title = format!("Changes from {from} to {to}");
-        let report = diff::markdown(&title, &a, &b, &diff::diff(&a, &b));
-        let body = format!("from {}to   {}{report}", header(from, &a), header(to, &b));
+        let page = args.get("page").map_or("1", String::as_str);
+        let Ok(page) = page.parse() else {
+            bail!("`{page}` is not a page number");
+        };
+        let section = args.get("section").map(String::as_str);
+        let changes = diff::answer(&a, &b, section, page)?;
+        let body = format!("from {}to   {}{changes}", header(from, &a), header(to, &b));
         return Ok(limited(&body, &(warnings(&a) + &warnings(&b))));
     }
     let q = arg("query");
@@ -230,17 +247,6 @@ fn find<'a>(g: &'a Graph, query: &str, kinds: &[&str]) -> Vec<&'a Node> {
     out
 }
 
-/// Characters shown of a signature or a value.
-const SHOWN: usize = 2000;
-
-/// `text`, or its start and its length.
-fn start(text: &str) -> String {
-    text.char_indices().nth(SHOWN).map_or_else(
-        || text.to_string(),
-        |(end, _)| format!("{}… ({} characters)", &text[..end], text.chars().count()),
-    )
-}
-
 fn loc(file: &str, line: u32) -> String {
     if file.is_empty() {
         String::new()
@@ -322,7 +328,7 @@ fn card(g: &Graph, n: &Node) -> String {
         let _ = writeln!(out, "  at {}", loc(&n.file, n.line));
     }
     if !n.signature.is_empty() {
-        let _ = writeln!(out, "  {}", start(&n.signature));
+        let _ = writeln!(out, "  {}", cut(&n.signature, TEXT));
     }
     if !n.doc.is_empty() {
         let _ = writeln!(out, "{}", indent(&n.doc, "  /// "));
@@ -342,7 +348,7 @@ fn card(g: &Graph, n: &Node) -> String {
     for (k, v) in data {
         let text = value(v);
         if !text.is_empty() {
-            let _ = writeln!(out, "  {k}: {}", start(&text));
+            let _ = writeln!(out, "  {k}: {}", cut(&text, TEXT));
         }
     }
     let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -687,7 +693,7 @@ mod tests {
             answer.contains("  enum sound { case-number-0, "),
             "{answer}"
         );
-        assert!(answer.contains(" characters)\n"), "{answer}");
+        assert!(answer.contains("…\n"), "{answer}");
         assert!(answer.contains("\n  interface: sounds\n"), "{answer}");
         assert!(answer.len() < 4000, "{}", answer.len());
         Ok(())

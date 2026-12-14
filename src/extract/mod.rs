@@ -243,10 +243,5 @@ pub fn args_text(
 
 /// `text` cut to what a site shows.
 pub fn short(text: &str) -> String {
-    if text.chars().count() <= SHOWN {
-        text.to_string()
-    } else {
-        let cut: String = text.chars().take(SHOWN).collect();
-        format!("{cut}…")
-    }
+    sanitize::cut(text, SHOWN)
 }

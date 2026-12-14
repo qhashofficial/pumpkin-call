@@ -46,11 +46,12 @@ fn cli() -> Command {
                 .global(true)
                 .help("Answer from the published graphs in this directory."),
         );
-    for (name, about, args) in query::QUERIES {
+    for (name, about, required, optional) in query::QUERIES {
         cli = cli.subcommand(
             Command::new(name)
                 .about(about)
-                .args(args.iter().map(|arg| Arg::new(arg).required(true))),
+                .args(required.iter().map(|arg| Arg::new(arg).required(true)))
+                .args(optional.iter().map(|arg| Arg::new(arg).long(arg))),
         );
     }
     cli.subcommand(Command::new("mcp").about("Serve the queries over MCP on stdin and stdout."))

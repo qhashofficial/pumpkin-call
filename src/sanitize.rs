@@ -5,8 +5,8 @@ use serde_json::Value;
 
 use crate::graph::Graph;
 
-/// Characters kept of a comment.
-const COMMENT: usize = 2000;
+/// Characters kept of a comment, and shown of a signature or a value.
+pub const TEXT: usize = 2000;
 
 /// Cleans every string of `g`.
 pub fn graph(g: &mut Graph) {
@@ -54,12 +54,14 @@ pub fn line(text: &str) -> String {
 
 /// A comment without invisible characters, cut to what a graph keeps.
 fn doc(text: &str) -> String {
-    let mut text = visible(text);
-    if let Some((end, _)) = text.char_indices().nth(COMMENT) {
-        text.truncate(end);
-        text.push('…');
-    }
-    text
+    cut(&visible(text), TEXT)
+}
+
+/// The first `max` characters of `text`, with an ellipsis if there are more.
+pub fn cut(text: &str, max: usize) -> String {
+    text.char_indices()
+        .nth(max)
+        .map_or_else(|| text.to_string(), |(end, _)| format!("{}…", &text[..end]))
 }
 
 /// Drops control and invisible characters. Those that separate text become a space, only

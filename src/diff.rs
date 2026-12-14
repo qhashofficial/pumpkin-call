@@ -4,12 +4,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
+use anyhow::{Result, bail};
 use serde_json::Value;
 
 use crate::extract::short;
 use crate::graph::{Graph, Node, s};
+use crate::sanitize::{TEXT, cut};
 
 pub struct Section {
+    /// Its name in a question.
+    pub id: &'static str,
     pub title: &'static str,
     pub added: Vec<String>,
     pub removed: Vec<String>,
@@ -22,28 +26,34 @@ impl Section {
     }
 }
 
-/// Sections of the report and the node kinds each covers.
-const SECTIONS: [(&str, &[&str]); 8] = [
-    ("Plugin API (WIT)", &["wit_function", "wit_type"]),
-    ("Plugin SDK", &["api"]),
-    ("Plugin events", &["event"]),
-    ("Packets", &["java_packet", "bedrock_packet"]),
-    ("Config", &["config"]),
-    ("Commands and permissions", &["command", "permission"]),
+/// Id and title of each section, and the node kinds it covers.
+const SECTIONS: [(&str, &str, &[&str]); 8] = [
+    ("wit", "Plugin API (WIT)", &["wit_function", "wit_type"]),
+    ("sdk", "Plugin SDK", &["api"]),
+    ("events", "Plugin events", &["event"]),
+    ("packets", "Packets", &["java_packet", "bedrock_packet"]),
+    ("config", "Config", &["config"]),
     (
+        "commands",
+        "Commands and permissions",
+        &["command", "permission"],
+    ),
+    (
+        "registries",
         "Registries",
         &["block", "block_entity", "item", "entity", "goal"],
     ),
-    ("Generated data", &["data_table"]),
+    ("data", "Generated data", &["data_table"]),
 ];
 
 pub fn diff(a: &Graph, b: &Graph) -> Vec<Section> {
     SECTIONS
         .iter()
-        .map(|(title, kinds)| {
+        .map(|(id, title, kinds)| {
             let fa = fingerprints(a, kinds);
             let fb = fingerprints(b, kinds);
             let mut section = Section {
+                id,
                 title,
                 added: Vec::new(),
                 removed: Vec::new(),
@@ -237,8 +247,42 @@ fn fields(g: &Graph, n: &Node) -> Fields {
     f
 }
 
-/// A signature longer than this is a whole WIT resource and is compared member by member.
+/// A signature longer than this is compared member by member.
 const LONG: usize = 160;
+
+/// The fields, cases or parameters in a signature, and what stands around them.
+fn members(signature: &str) -> BTreeSet<String> {
+    let mut parts = vec![String::new()];
+    let (mut brackets, mut angles) = (0, 0);
+    let mut previous = ' ';
+    for c in signature.chars() {
+        let outer = match c {
+            '(' | '[' | '{' => {
+                brackets += 1;
+                brackets == 1
+            }
+            ')' | ']' | '}' => {
+                brackets -= 1;
+                brackets == 0
+            }
+            ',' | ';' => brackets <= 1,
+            _ => false,
+        };
+        match c {
+            '<' => angles += 1,
+            '>' if previous != '-' => angles -= 1,
+            _ => {}
+        }
+        previous = c;
+        if outer && angles == 0 {
+            parts.push(String::new());
+        } else if let Some(part) = parts.last_mut() {
+            part.push(c);
+        }
+    }
+    let parts = parts.iter().map(|p| p.trim()).filter(|p| !p.is_empty());
+    parts.map(|p| format!("`{p}`")).collect()
+}
 
 fn changes(old: &Fields, new: &Fields) -> String {
     let none = BTreeSet::new();
@@ -259,14 +303,12 @@ fn changes(old: &Fields, new: &Fields) -> String {
                     _ => "",
                 };
                 if *k == "signature" && (before.len() > LONG || v.len() > LONG) {
-                    let members = |text: &str| -> BTreeSet<String> {
-                        let members = text.split(';').map(str::trim);
-                        members
-                            .filter(|m| !m.is_empty())
-                            .map(|m| format!("`{}`", short(m)))
-                            .collect()
-                    };
-                    parts.push(format!("members {}", delta(&members(before), &members(v))));
+                    let delta = delta(&members(before), &members(v));
+                    parts.push(if delta.is_empty() {
+                        "members in another order".into()
+                    } else {
+                        format!("members {delta}")
+                    });
                 } else {
                     parts.push(format!("{k} `{}` → `{}`", short(before), short(v)));
                 }
@@ -293,6 +335,67 @@ fn delta(old: &BTreeSet<String>, new: &BTreeSet<String>) -> String {
         .join(" ")
 }
 
+/// Bytes of the entries on one page of an answer.
+const PAGE: usize = 24 * 1024;
+
+/// What changed from `a` to `b` as an answer: the counts of every section, or one page of the
+/// entries of `section`.
+pub fn answer(a: &Graph, b: &Graph, section: Option<&str>, page: usize) -> Result<String> {
+    let ids = SECTIONS.map(|(id, ..)| id).join(", ");
+    let sections = diff(a, b);
+    let Some(id) = section else {
+        let mut out = String::from("section     added  removed  changed\n");
+        for s in &sections {
+            let (added, removed, changed) = (s.added.len(), s.removed.len(), s.changed.len());
+            let _ = writeln!(
+                out,
+                "{:<10} {added:>6} {removed:>8} {changed:>8}  {}",
+                s.id, s.title
+            );
+        }
+        let _ = writeln!(out, "protocols: {} → {}", protocols(a), protocols(b));
+        let _ = writeln!(out, "The entries come one section at a time: {ids}.");
+        return Ok(out);
+    };
+    let Some(s) = sections.iter().find(|s| s.id == id) else {
+        bail!("`{id}` is not a section: {ids}");
+    };
+    let entries = [("+", &s.added), ("-", &s.removed), ("~", &s.changed)];
+    let mut pages = vec![String::new()];
+    for (sign, entry) in entries
+        .iter()
+        .flat_map(|(sign, list)| list.iter().map(move |e| (sign, e)))
+    {
+        let line = format!("{sign} {}\n", cut(entry, TEXT));
+        match pages.last_mut() {
+            Some(page) if page.len() + line.len() <= PAGE => page.push_str(&line),
+            _ => pages.push(line),
+        }
+    }
+    let of = pages.len();
+    let Some(text) = page.checked_sub(1).and_then(|i| pages.get(i)) else {
+        bail!("there is no page {page}, {id} has {of}");
+    };
+    Ok(format!(
+        "{}: {} added, {} removed, {} changed, page {page} of {of}\n{text}",
+        s.title,
+        s.added.len(),
+        s.removed.len(),
+        s.changed.len()
+    ))
+}
+
+fn protocols(g: &Graph) -> String {
+    let m = |k: &str| g.meta.get(k).map_or("", String::as_str);
+    format!(
+        "Java {} ({}), Bedrock {} ({})",
+        m("java_protocol"),
+        m("java_version"),
+        m("bedrock_protocol"),
+        m("bedrock_version")
+    )
+}
+
 /// Header facts of a graph for the report.
 fn describe(g: &Graph) -> String {
     let m = |k: &str| g.meta.get(k).map_or("", String::as_str);
@@ -301,12 +404,9 @@ fn describe(g: &Graph) -> String {
         .get("commit")
         .map_or("working tree", |c| c.get(..9).unwrap_or(c));
     format!(
-        "`{commit}` ({}), Java {} ({}), Bedrock {} ({})",
+        "`{commit}` ({}), {}",
         m("commit_date").get(..10).unwrap_or("now"),
-        m("java_protocol"),
-        m("java_version"),
-        m("bedrock_protocol"),
-        m("bedrock_version"),
+        protocols(g)
     )
 }
 
@@ -352,4 +452,165 @@ pub fn markdown(title: &str, a: &Graph, b: &Graph, sections: &[Section]) -> Stri
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use anyhow::Context;
+
+    use super::*;
+    use crate::tests::Sandbox;
+
+    /// A graph with the config keys `ids`, each with `default` as its default value.
+    fn config(ids: std::ops::Range<u32>, default: &str) -> Graph {
+        let mut g = Graph::default();
+        for id in ids {
+            let mut node = Node {
+                key: format!("config:section.key_{id:04}"),
+                kind: "config".into(),
+                name: format!("section.key_{id:04}"),
+                file: "crates/pumpkin-config/src/lib.rs".into(),
+                line: id,
+                ..Node::default()
+            };
+            node.data.insert("default".into(), default.into());
+            g.add(node);
+        }
+        g.finish();
+        g
+    }
+
+    #[test]
+    fn without_a_section_the_answer_is_the_counts() -> Result<()> {
+        let (a, b) = (config(0..700, "1"), config(100..1000, "2"));
+        let answer = answer(&a, &b, None, 1)?;
+        let row = answer
+            .lines()
+            .find(|l| l.starts_with("config "))
+            .context("a row")?;
+        let row: Vec<&str> = row.split_whitespace().collect();
+        assert_eq!(row, ["config", "300", "100", "600", "Config"]);
+        assert!(answer.lines().count() < 15, "{answer}");
+        assert!(answer.contains("wit, sdk, events, packets, config, commands, registries, data"));
+        Ok(())
+    }
+
+    #[test]
+    fn the_pages_of_a_section_hold_every_entry_once() -> Result<()> {
+        let (a, b) = (config(0..700, "1"), config(100..1000, "2"));
+        let first = answer(&a, &b, Some("config"), 1)?;
+        let title = "Config: 300 added, 100 removed, 600 changed, page 1 of 4\n";
+        assert!(first.starts_with(title), "{first}");
+        let mut entries = Vec::new();
+        for page in 1..=4 {
+            let text = answer(&a, &b, Some("config"), page)?;
+            assert!(text.len() <= PAGE + 200, "{}", text.len());
+            entries.extend(text.lines().skip(1).map(str::to_string));
+        }
+        let count = |sign: &str| entries.iter().filter(|e| e.starts_with(sign)).count();
+        assert_eq!((count("+ "), count("- "), count("~ ")), (300, 100, 600));
+        let all = entries.len();
+        entries.sort();
+        entries.dedup();
+        assert_eq!((all, entries.len()), (1000, 1000));
+        let changed = "~ config `section.key_0100` (crates/pumpkin-config/src/lib.rs:100): \
+                       default `1` → `2`";
+        assert!(entries.iter().any(|e| e == changed), "{:?}", entries.last());
+
+        for page in [0, 5] {
+            let refused = answer(&a, &b, Some("config"), page)
+                .err()
+                .context("a page")?;
+            assert_eq!(
+                refused.to_string(),
+                format!("there is no page {page}, config has 4")
+            );
+        }
+        assert_eq!(
+            answer(&a, &a, Some("config"), 1)?,
+            "Config: 0 added, 0 removed, 0 changed, page 1 of 1\n"
+        );
+        let refused = answer(&a, &b, Some("nothing"), 1)
+            .err()
+            .context("a section")?;
+        assert!(
+            refused
+                .to_string()
+                .starts_with("`nothing` is not a section: wit, sdk, ")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_long_signature_is_compared_by_its_members() {
+        let long: Vec<String> = (0..40).map(|i| format!("case-{i}")).collect();
+        let long = long.join(", ");
+        let change = |old: &str, new: &str| {
+            let fields = |text: &str| {
+                assert!(text.len() > LONG);
+                Fields::from([("signature", Field::Text(text.to_string()))])
+            };
+            changes(&fields(old), &fields(new))
+        };
+        assert_eq!(
+            change(
+                &format!("enum e {{ a, {long}, b, }}"),
+                &format!("enum e {{ {long}, b, c }}")
+            ),
+            "members +`c` -`a`"
+        );
+        assert_eq!(
+            change(
+                &format!("record r {{ x: tuple<s32, list<s32>>, {long} }}"),
+                &format!("record r {{ x: tuple<s32, list<u8>>, {long} }}")
+            ),
+            "members +`x: tuple<s32, list<u8>>` -`x: tuple<s32, list<s32>>`"
+        );
+        assert_eq!(
+            change(
+                &format!("f: func(a: u8, {long}) -> result<u8, string>;"),
+                &format!("f: func(a: u8, b: u8, {long}) -> result<u8, error>;")
+            ),
+            "members +`-> result<u8, error>`, +`b: u8` -`-> result<u8, string>`"
+        );
+        assert_eq!(
+            change(
+                &format!("enum e {{ a, b, {long} }}"),
+                &format!("enum e {{ b, a, {long} }}")
+            ),
+            "members in another order"
+        );
+    }
+
+    #[test]
+    fn a_section_can_be_asked_for() -> Result<()> {
+        let sandbox = Sandbox::new()?;
+        let fire = "crates/pumpkin-core/src/net/bedrock/play/inventory_action.rs";
+        std::fs::write(sandbox.path("pumpkin").join(fire), "")?;
+        let events = ["diff", "HEAD", "local", "--section", "events"];
+        let answer = sandbox.run("pumpkin", &events)?;
+        let lines: Vec<&str> = answer.lines().collect();
+        assert!(lines[0].starts_with("from pumpkin HEAD @ "), "{answer}");
+        assert!(
+            lines[1].starts_with("to   pumpkin local @ working tree"),
+            "{answer}"
+        );
+        assert_eq!(
+            lines[2],
+            "Plugin events: 0 added, 0 removed, 1 changed, page 1 of 1"
+        );
+        assert!(
+            lines[3].starts_with("~ event `PlayerInteractEvent`"),
+            "{answer}"
+        );
+        assert!(lines[3].ends_with("fired in -bedrock net::bedrock::play::inventory_action::BedrockClient::handle_inventory_action"), "{answer}");
+        let error = sandbox.fail("pumpkin", &[&events[..], &["--page", "2"]].concat())?;
+        assert_eq!(error, "there is no page 2, events has 1");
+        for page in ["two", "-1", "99999999999999999999"] {
+            let page = format!("--page={page}");
+            let error = sandbox.fail("pumpkin", &[&events[..], &[&page]].concat())?;
+            assert!(error.contains("is not a page number"), "{error}");
+        }
+        Ok(())
+    }
 }

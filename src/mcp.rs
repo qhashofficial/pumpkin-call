@@ -85,9 +85,9 @@ pub fn handle(store: &Store, msg: &Value) -> Option<Value> {
 fn tool_list() -> Vec<Value> {
     QUERIES
         .iter()
-        .map(|(name, description, args)| {
+        .map(|(name, description, required, optional)| {
             let mut props = Map::new();
-            for arg in *args {
+            for arg in required.iter().chain(*optional) {
                 props.insert((*arg).to_string(), json!({ "type": "string" }));
             }
             if !matches!(*name, "refs" | "diff") {
@@ -99,7 +99,7 @@ fn tool_list() -> Vec<Value> {
             json!({
                 "name": name,
                 "description": description,
-                "inputSchema": { "type": "object", "properties": props, "required": args },
+                "inputSchema": { "type": "object", "properties": props, "required": required },
             })
         })
         .collect()
