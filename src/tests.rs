@@ -9,8 +9,8 @@ use tempfile::TempDir;
 
 use crate::diff::{self, Section};
 use crate::graph::{Graph, s};
-use crate::store::{Store, git};
-use crate::{cli, extract, mcp, run};
+use crate::store::git;
+use crate::{cli, extract, run};
 
 /// The files of the tree.
 pub const FILES: &[(&str, &str)] = &[
@@ -530,22 +530,5 @@ fn diff_reports_a_lost_fire_site() -> Result<()> {
         events.changed[0]
     );
     assert!(diff::diff(&after, &after).iter().all(Section::is_empty));
-    Ok(())
-}
-
-#[test]
-fn mcp_answers_a_tool_call() -> Result<()> {
-    let sandbox = Sandbox::new()?;
-    let store = Store::new(&sandbox.path("pumpkin"), &sandbox.path("cache"), None, true);
-    let notification = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
-    assert!(mcp::handle(&store, &notification).is_none());
-
-    let call = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "fires", "arguments": {"query": "PlayerInteractEvent"}}});
-    let reply = mcp::handle(&store, &call).context("no reply")?;
-    let text = reply["result"]["content"][0]["text"]
-        .as_str()
-        .context("text")?;
-    assert!(text.contains("fires on: java and bedrock"), "{text}");
-    assert_eq!(reply["result"]["isError"], false);
     Ok(())
 }

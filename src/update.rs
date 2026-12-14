@@ -121,10 +121,9 @@ fn same_extractor(repo: &Path, data: &Path, release: &Release) -> Result<()> {
     Err(gate::Refused(vec![reason]).into())
 }
 
-/// The release tags `HEAD` contains and their commits, oldest first.
+/// The release tags and their commits, oldest first.
 fn release_tags(repo: &Path) -> Result<Vec<(String, String)>> {
-    let sort = "--sort=version:refname";
-    let tags = git(repo, &["tag", "--list", RELEASES, "--merged", "HEAD", sort])?;
+    let tags = git(repo, &["tag", "--list", RELEASES, "--sort=version:refname"])?;
     let tags = tags.lines().filter(|tag| plain(tag));
     tags.map(|tag| {
         let commit = git(repo, &["rev-parse", &format!("{tag}^{{commit}}")])?;
@@ -333,6 +332,22 @@ mod tests {
         );
         assert_eq!(sandbox.run("pumpkin", &update)?, "");
         assert!(files(&sandbox.path("data"))? == first, "a file changed");
+        Ok(())
+    }
+
+    #[test]
+    fn a_release_from_a_branch_is_indexed() -> Result<()> {
+        let sandbox = Sandbox::new()?;
+        sandbox.git(&["tag", "1.0.0"])?;
+        sandbox.git(&["checkout", "--quiet", "-b", "patch"])?;
+        fs::write(sandbox.path("pumpkin/README.md"), "# Pumpkin\n")?;
+        let patch = sandbox.commit("fix: patch (#2)")?;
+        sandbox.git(&["tag", "1.0.1"])?;
+        sandbox.git(&["checkout", "--quiet", "master"])?;
+        sandbox.run("pumpkin", &["update", "../data"])?;
+        let index = Index::read(&sandbox.path("data"))?;
+        let last = index.releases.last().context("a release")?;
+        assert_eq!((last.tag.as_str(), &last.graph.commit), ("1.0.1", &patch));
         Ok(())
     }
 

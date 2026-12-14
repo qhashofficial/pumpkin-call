@@ -415,11 +415,11 @@ mod tests {
         sandbox.run("pumpkin", &["update", "../data"])?;
 
         let data = ["--data", "../data"];
-        let answer = sandbox.run("elsewhere", &[&data[..], &ask].concat())?;
+        let answer = sandbox.run("elsewhere", &[&ask[..], &data].concat())?;
         assert!(answer.contains("fires on: java and bedrock"), "{answer}");
         let date = sandbox.git(&["log", "-1", "--format=%cs"])?;
         assert_eq!(
-            sandbox.run("elsewhere", &[&data[..], &["refs"]].concat())?,
+            sandbox.run("elsewhere", &[&["refs"][..], &data].concat())?,
             format!(
                 "master  {}  {date}\n1.0.0  {}  {date}\n",
                 &master[..12],
@@ -427,12 +427,12 @@ mod tests {
             )
         );
         for known in ["master", "1.0.0", &master, &release[..7]] {
-            sandbox.run("elsewhere", &[&data[..], &["--ref", known], &ask].concat())?;
+            sandbox.run("elsewhere", &[&ask[..], &data, &["--ref", known]].concat())?;
         }
         for unknown in ["local", "2.0.0", "HEAD", "../1.0.0", &release[..6]] {
             let error = sandbox.fail(
                 "elsewhere",
-                &[&data[..], &["--ref", unknown], &ask].concat(),
+                &[&ask[..], &data, &["--ref", unknown]].concat(),
             )?;
             assert_eq!(
                 error,
@@ -456,7 +456,7 @@ mod tests {
                 .run("pumpkin", &ask)?
                 .contains("fires on: java only")
         );
-        let head = [&["--ref", "HEAD"][..], &ask].concat();
+        let head = [&ask[..], &["--ref", "HEAD"]].concat();
         assert!(
             sandbox
                 .run("pumpkin", &head)?
@@ -472,7 +472,7 @@ mod tests {
         let refs = sandbox.run("pumpkin", &["refs"])?;
         assert!(refs.starts_with("local  the working tree"), "{refs}");
         assert_eq!(
-            sandbox.fail("pumpkin", &[&["--ref", "nope"][..], &ask].concat())?,
+            sandbox.fail("pumpkin", &[&ask[..], &["--ref", "nope"]].concat())?,
             "`nope` is not a version pumpkin-codegraph has here: local, master"
         );
         assert!(

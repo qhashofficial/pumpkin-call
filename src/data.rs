@@ -250,7 +250,7 @@ mod tests {
         Ok(())
     }
 
-    const ASK: [&str; 4] = ["--data", "../data", "fires", "PlayerInteractEvent"];
+    const ASK: [&str; 4] = ["fires", "PlayerInteractEvent", "--data", "../data"];
 
     #[test]
     fn verify_data_reads_every_graph() -> Result<()> {
@@ -321,7 +321,7 @@ mod tests {
     fn an_index_of_another_schema_is_refused() -> Result<()> {
         let sandbox = published()?;
         edit(&sandbox, |index| index["schema"] = json!("999"))?;
-        for command in [&ASK[..], &["--data", "../data", "refs"]] {
+        for command in [&ASK[..], &["refs", "--data", "../data"]] {
             let error = sandbox.fail("elsewhere", command)?;
             assert!(error.contains("have schema 999"), "{error}");
         }

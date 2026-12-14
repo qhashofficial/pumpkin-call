@@ -12,84 +12,8 @@ use crate::graph::{Edge, Graph, Node, s};
 use crate::sanitize::{TEXT, cut};
 use crate::store::Store;
 
-/// Name, description, required and optional arguments of every query.
-pub const QUERIES: [(&str, &str, &[&str], &[&str]); 12] = [
-    (
-        "refs",
-        "Versions of Pumpkin this server can answer about, with commit and date.",
-        &[],
-        &[],
-    ),
-    (
-        "card",
-        "Everything about a symbol: event, packet, WIT function, config key, command, block, item, mob, AI goal, data table, SDK item or function. Location, signature, doc and all relations.",
-        &["query"],
-        &[],
-    ),
-    (
-        "callers",
-        "What points at a symbol: fire sites of an event, readers of a config key, packets a handler serves, WIT functions a host method implements.",
-        &["query"],
-        &[],
-    ),
-    (
-        "callees",
-        "What a symbol points at: a packet's handler, the events a function fires, a command's executors.",
-        &["query"],
-        &[],
-    ),
-    (
-        "fires",
-        "Every place a plugin event is built and fired, grouped by Java, Bedrock, common code and plugin host, with the enum cases used.",
-        &["query"],
-        &[],
-    ),
-    (
-        "packet",
-        "Java or Bedrock packet by vanilla name, struct name, constant or id (64 or 0x40): id, protocol, struct, handler.",
-        &["query"],
-        &[],
-    ),
-    (
-        "wit",
-        "WIT plugin API function or type and the host method that implements it.",
-        &["query"],
-        &[],
-    ),
-    (
-        "config",
-        "Config key (full or partial, like view_distance) with type, default and the code that reads it.",
-        &["query"],
-        &[],
-    ),
-    (
-        "command",
-        "Built-in command with permission, default level, executors and registration.",
-        &["query"],
-        &[],
-    ),
-    (
-        "data",
-        "Generated pumpkin-data module and the code that uses it.",
-        &["query"],
-        &[],
-    ),
-    (
-        "search",
-        "Nodes whose name or key contains the text.",
-        &["query"],
-        &[],
-    ),
-    (
-        "diff",
-        "Changes between two versions: WIT, SDK, events, packets, config, commands, registries. Without a section it returns the counts per section.",
-        &["from", "to"],
-        &["section", "page"],
-    ),
-];
-
-/// Answers one query. `args` holds its arguments by name, plus `ref` for the graph to ask.
-/// The answer starts with the graph it came from and ends with what the index could not read.
+/// Answers a call of the tool `name` with arguments its table entry allows. The answer starts
+/// with the graph it came from and ends with what the index could not read.
 pub fn run(store: &Store, name: &str, args: &HashMap<String, String>) -> Result<String> {
     let arg = |key: &str| args.get(key).map_or("", String::as_str);
     if name == "refs" {
@@ -108,12 +32,6 @@ pub fn run(store: &Store, name: &str, args: &HashMap<String, String>) -> Result<
         return Ok(limited(&body, &(warnings(&a) + &warnings(&b))));
     }
     let q = arg("query");
-    if !QUERIES.iter().any(|(query, ..)| *query == name) {
-        bail!("unknown query `{name}`");
-    }
-    if q.is_empty() {
-        bail!("`{name}` needs a name to look for");
-    }
     let spec = args.get("ref").map(String::as_str);
     let spec = spec.unwrap_or_else(|| store.default_ref());
     let g = store.open(spec)?;
@@ -127,10 +45,11 @@ pub fn run(store: &Store, name: &str, args: &HashMap<String, String>) -> Result<
         "config" => cards(&g, q, &["config"]),
         "command" => cards(&g, q.trim_start_matches('/'), &["command", "permission"]),
         "data" => cards(&g, q, &["data_table"]),
-        _ => match find(&g, q, &[]) {
+        "search" => match search(&g, q, &[]).0 {
             found if found.is_empty() => nothing(q),
             found => list(&found),
         },
+        _ => bail!("`{name}` is not a tool"),
     };
     Ok(limited(&(header(spec, &g) + &answer), &warnings(&g)))
 }
@@ -211,40 +130,49 @@ fn norm(s: &str) -> String {
     s.to_lowercase().replace(['-', ' '], "_")
 }
 
-/// Nodes matching `query`: exact key, then exact name, then a name or key containing it.
+/// Whether `query`, normalised, is the name of a node, the last part of it, or another name of
+/// the same thing.
+fn names(n: &Node, query: &str) -> bool {
+    let separator = if n.kind == "config" { "." } else { "::" };
+    norm(&n.name) == query
+        || norm(n.name.rsplit(separator).next().unwrap_or("")) == query
+        || norm(s(&n.data, "struct")) == query
+        || norm(s(&n.data, "qualified")) == query
+        || norm(s(&n.data, "constant")) == query
+}
+
+/// Nodes of `kinds`, or of all without any, that `query` names or whose name or key contains it.
+/// Those it names come first, and the number says how many they are.
+fn search<'a>(g: &'a Graph, query: &str, kinds: &[&str]) -> (Vec<&'a Node>, usize) {
+    let q = norm(query);
+    let rank = |n: &Node| {
+        let layer = LAYER_KINDS.iter().position(|k| *k == n.kind);
+        layer.unwrap_or(LAYER_KINDS.len())
+    };
+    let pool = g.nodes.iter();
+    let pool = pool.filter(|n| kinds.is_empty() || kinds.contains(&n.kind.as_str()));
+    let mut found: Vec<(bool, &Node)> = pool
+        .map(|n| (names(n, &q), n))
+        .filter(|(named, n)| *named || norm(&n.name).contains(&q) || norm(&n.key).contains(&q))
+        .collect();
+    found.sort_by_key(|(named, n)| (!named, rank(n), n.name.len(), &n.key));
+    let named = found.iter().filter(|(named, _)| *named).count();
+    (found.into_iter().map(|(_, n)| n).collect(), named)
+}
+
+/// The nodes a question is about: the one with this key, those with this name, or else all whose
+/// name or key contains it.
 fn find<'a>(g: &'a Graph, query: &str, kinds: &[&str]) -> Vec<&'a Node> {
-    let wanted = |n: &Node| kinds.is_empty() || kinds.contains(&n.kind.as_str());
-    if let Some(n) = g.node(query).filter(|n| wanted(n)) {
+    if let Some(n) = g.node(query)
+        && (kinds.is_empty() || kinds.contains(&n.kind.as_str()))
+    {
         return vec![n];
     }
-    let q = norm(query);
-    let pool: Vec<&Node> = g.nodes.iter().filter(|n| wanted(n)).collect();
-    let rank = |n: &&Node| {
-        LAYER_KINDS
-            .iter()
-            .position(|k| *k == n.kind)
-            .unwrap_or(LAYER_KINDS.len())
-    };
-    let exact: Vec<&Node> = pool
-        .iter()
-        .copied()
-        .filter(|n| {
-            norm(&n.name) == q
-                || norm(n.name.rsplit("::").next().unwrap_or("")) == q
-                || norm(s(&n.data, "struct")) == q
-                || norm(s(&n.data, "qualified")) == q
-                || norm(s(&n.data, "constant")) == q
-        })
-        .collect();
-    let mut out = if exact.is_empty() {
-        pool.into_iter()
-            .filter(|n| norm(&n.name).contains(&q) || norm(&n.key).contains(&q))
-            .collect()
-    } else {
-        exact
-    };
-    out.sort_by_key(|n| (rank(n), n.name.len(), n.key.clone()));
-    out
+    let (mut found, named) = search(g, query, kinds);
+    if named > 0 {
+        found.truncate(named);
+    }
+    found
 }
 
 fn loc(file: &str, line: u32) -> String {
@@ -449,7 +377,7 @@ fn relations(g: &Graph, query: &str, incoming: bool) -> String {
     if found.len() > 1 {
         let _ = writeln!(
             out,
-            "(also matched {} other nodes; use `search {query}`)",
+            "(other matches: {}; use `search {query}`)",
             found.len() - 1
         );
     }
@@ -584,6 +512,39 @@ mod tests {
     }
 
     #[test]
+    fn the_last_part_of_a_key_is_enough() -> Result<()> {
+        let sandbox = Sandbox::new()?;
+        let wit = "crates/pumpkin-plugin-wit/v0.2/server.wit";
+        fs::write(
+            sandbox.path("pumpkin").join(wit),
+            "package pumpkin:plugin@0.2.1;\ninterface server { get-view-distance: func() -> u8; }\n",
+        )?;
+        let answer = sandbox.run("pumpkin", &["callers", "view_distance"])?;
+        let lines: Vec<&str> = answer.lines().skip(1).collect();
+        assert!(
+            lines[0].starts_with("config networking.java.view_distance "),
+            "{answer}"
+        );
+        assert_eq!(lines[1], "  reads (1)", "{answer}");
+        let answer = sandbox.run("pumpkin", &["callees", "set-skin"])?;
+        assert!(answer.contains("\n  implemented_by (1)\n"), "{answer}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_search_lists_exact_matches_first_and_then_the_rest() -> Result<()> {
+        let answer = Sandbox::new()?.run("pumpkin", &["search", "use_item"])?;
+        let found: Vec<&str> = answer
+            .lines()
+            .skip(1)
+            .filter_map(|l| l.split_whitespace().nth(1))
+            .collect();
+        assert_eq!(found[0], "use_item", "{answer}");
+        assert!(found.contains(&"JavaClient::handle_use_item"), "{answer}");
+        Ok(())
+    }
+
+    #[test]
     fn a_search_without_a_match_says_so() -> Result<()> {
         let answer = Sandbox::new()?.run("pumpkin", &["search", "nowhere"])?;
         assert!(
@@ -611,9 +572,9 @@ mod tests {
             ["fires", "PlayerInteractEvent"],
             ["search", "nothing like this"],
         ] {
-            let head = sandbox.run("pumpkin", &[&["--ref", "HEAD"], &query[..]].concat())?;
+            let head = sandbox.run("pumpkin", &[&query[..], &["--ref", "HEAD"]].concat())?;
             assert!(head.starts_with(&header("HEAD")?), "{head}");
-            let release = [&["--data", "../data", "--ref", "1.0.0"], &query[..]].concat();
+            let release = [&query[..], &["--data", "../data", "--ref", "1.0.0"]].concat();
             let release = sandbox.run("elsewhere", &release)?;
             assert!(release.starts_with(&header("1.0.0")?), "{release}");
             // The same graph gives the same text, wherever it came from.
@@ -650,7 +611,7 @@ mod tests {
         ] {
             let with = sandbox.run("pumpkin", &[query, name])?;
             assert!(with.contains(&format!("  /// {text}")), "{with}");
-            let without = sandbox.run("pumpkin", &["--no-docs", query, name])?;
+            let without = sandbox.run("pumpkin", &[query, name, "--no-docs"])?;
             let expected: Vec<&str> = with.lines().filter(|l| !l.starts_with("  /// ")).collect();
             assert_eq!(without.lines().collect::<Vec<_>>(), expected);
         }

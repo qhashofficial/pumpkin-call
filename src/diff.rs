@@ -27,7 +27,7 @@ impl Section {
 }
 
 /// Id and title of each section, and the node kinds it covers.
-const SECTIONS: [(&str, &str, &[&str]); 8] = [
+pub const SECTIONS: [(&str, &str, &[&str]); 8] = [
     ("wit", "Plugin API (WIT)", &["wit_function", "wit_type"]),
     ("sdk", "Plugin SDK", &["api"]),
     ("events", "Plugin events", &["event"]),

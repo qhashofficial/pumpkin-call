@@ -14,51 +14,58 @@ mod source;
 mod store;
 #[cfg(test)]
 mod tests;
+mod tools;
 mod update;
 
-use std::collections::HashMap;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 
 use store::Store;
 
 fn cli() -> Command {
-    let mut cli = Command::new("pumpkin-codegraph")
-        .about("Unofficial code map of the Pumpkin Minecraft server.")
+    // For the commands that answer from a graph.
+    let answering = |command: Command| {
+        command
+            .arg(
+                Arg::new("data")
+                    .long("data")
+                    .value_name("DIR")
+                    .help("Answer from the published graphs in this directory."),
+            )
+            .arg(
+                Arg::new("no-docs")
+                    .long("no-docs")
+                    .action(ArgAction::SetTrue)
+                    .help("Leave out the comments and descriptions of Pumpkin's authors."),
+            )
+    };
+    let tools = tools::TOOLS.iter().map(|tool| {
+        let args = tool.args.iter().map(|arg| {
+            let new = Arg::new(arg.name).help(arg.description);
+            if arg.required {
+                new.required(true)
+            } else {
+                new.long(arg.name)
+            }
+        });
+        let command = Command::new(tool.name).about(tool.title);
+        answering(command.long_about(tool.description).args(args))
+    });
+    Command::new("pumpkin-codegraph")
+        .version(env!("CARGO_PKG_VERSION"))
+        .about("Unofficial code map of the Pumpkin Minecraft server")
         .subcommand_required(true)
-        .arg(Arg::new("ref").long("ref").global(true).help(
-            "Version to ask, as listed by `refs`. Default: the working tree of the Pumpkin checkout you are in, or `master` elsewhere.",
+        .subcommands(tools)
+        .subcommand(answering(
+            Command::new("mcp").about("Offer these tools over MCP on stdin and stdout"),
         ))
-        .arg(
-            Arg::new("no-docs")
-                .long("no-docs")
-                .global(true)
-                .action(ArgAction::SetTrue)
-                .help("Answer without the comments and descriptions of Pumpkin's authors."),
-        )
-        .arg(
-            Arg::new("data")
-                .long("data")
-                .value_name("DIR")
-                .global(true)
-                .help("Answer from the published graphs in this directory."),
-        );
-    for (name, about, required, optional) in query::QUERIES {
-        cli = cli.subcommand(
-            Command::new(name)
-                .about(about)
-                .args(required.iter().map(|arg| Arg::new(arg).required(true)))
-                .args(optional.iter().map(|arg| Arg::new(arg).long(arg))),
-        );
-    }
-    cli.subcommand(Command::new("mcp").about("Serve the queries over MCP on stdin and stdout."))
         .subcommand(
             Command::new("fetch")
-                .about("Download the published graphs with git.")
+                .about("Download the published graphs with git")
                 .arg(
                     Arg::new("from")
                         .long("from")
@@ -69,12 +76,12 @@ fn cli() -> Command {
         )
         .subcommand(
             Command::new("verify-data")
-                .about("Check every graph in a directory of published graphs.")
+                .about("Check every graph in a directory of published graphs")
                 .arg(Arg::new("dir").required(true)),
         )
         .subcommand(
             Command::new("index")
-                .about("Build the graph of one commit and print its SHA-256.")
+                .about("Build the graph of one commit and print its SHA-256")
                 .arg(
                     Arg::new("commit")
                         .long("commit")
@@ -90,7 +97,7 @@ fn cli() -> Command {
         )
         .subcommand(
             Command::new("update")
-                .about("Refresh the graphs and reports published from a directory (run by CI).")
+                .about("Refresh a directory of published graphs and reports from a checkout")
                 .arg(Arg::new("dir").required(true))
                 .arg(
                     Arg::new("accept-loss")
@@ -133,41 +140,37 @@ fn run(dir: &Path, cache: &Path, matches: &ArgMatches) -> Result<String> {
     let Some((name, sub)) = matches.subcommand() else {
         return Ok(String::new());
     };
-    // `diff` names its two graphs itself, and the server takes a ref with every call.
-    let asks = !matches!(
-        name,
-        "refs" | "diff" | "fetch" | "index" | "mcp" | "update" | "verify-data"
-    );
-    if sub.contains_id("ref") && !asks {
-        bail!("--ref does not apply to `{name}`");
-    }
-    let data = sub.get_one::<String>("data").map(String::as_str);
-    let store = Store::new(dir, cache, data, !sub.get_flag("no-docs"));
-    let args: HashMap<String, String> = sub
-        .ids()
-        .filter_map(|id| {
-            let value = sub.try_get_one::<String>(id.as_str()).ok()??;
-            Some((id.to_string(), value.clone()))
-        })
-        .collect();
+    // Not every command has every option.
+    let option = |id: &str| sub.try_get_one::<String>(id).ok().flatten();
+    let flag = |id: &str| matches!(sub.try_get_one::<bool>(id), Ok(Some(true)));
+    let given = |id: &str| option(id).map_or("", String::as_str);
+    let data = option("data").map(String::as_str);
+    let store = Store::new(dir, cache, data, !flag("no-docs"));
     match name {
         "mcp" => {
             mcp::serve(&store, io::stdin().lock(), io::stdout().lock())?;
             Ok(String::new())
         }
-        "fetch" => fetch::run(dir, cache, &args["from"]),
-        "verify-data" => Ok(data::verify(&dir.join(&args["dir"]))?.list()),
+        "fetch" => fetch::run(dir, cache, given("from")),
+        "verify-data" => Ok(data::verify(&dir.join(given("dir")))?.list()),
         "index" => {
-            let graph = store::index(&store::checkout(dir)?, &args["commit"])?;
-            if let Some(out) = args.get("out") {
+            let graph = store::index(&store::checkout(dir)?, given("commit"))?;
+            if let Some(out) = option("out") {
                 graph.save(&dir.join(out))?;
             }
             Ok(format!("{}  {}\n", graph.sha256, graph.meta["commit"]))
         }
         "update" => {
-            let (repo, data) = (store::checkout(dir)?, dir.join(&args["dir"]));
-            update::run(&store, &repo, &data, sub.get_flag("accept-loss"))
+            let (repo, data) = (store::checkout(dir)?, dir.join(given("dir")));
+            update::run(&store, &repo, &data, flag("accept-loss"))
         }
-        _ => query::run(&store, name, &args),
+        _ => {
+            let tool = tools::find(name).context("no such tool")?;
+            let args = tool.args.iter().filter_map(|arg| {
+                let value = option(arg.name)?.as_str();
+                Some((arg.name.to_string(), value.into()))
+            });
+            query::run(&store, name, &tool.arguments(&args.collect())?)
+        }
     }
 }
