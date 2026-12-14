@@ -25,7 +25,7 @@ pub const SCHEMA_VERSION: &str = "5";
 /// The most bytes of JSON a graph file may hold.
 const MAX_JSON: u64 = 200_000_000;
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Node {
     pub key: String,
     pub kind: String,
@@ -37,7 +37,7 @@ pub struct Node {
     pub data: Map<String, Value>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Edge {
     pub src: String,
     pub dst: String,

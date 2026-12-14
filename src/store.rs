@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 use std::{fs, iter};
 
 use crate::data::{DataError, Index, MASTER};
-use crate::graph::{Graph, SCHEMA_VERSION};
+use crate::graph::Graph;
 use crate::{extract, sanitize};
 use anyhow::{Context, Error, Result, anyhow, bail};
 
@@ -123,9 +123,8 @@ impl Store {
 
     /// The index of the published graphs, if there are any.
     fn published(&self) -> Result<Option<Index>, DataError> {
-        match Index::read(&self.data) {
+        match Index::open(&self.data) {
             Err(DataError::Missing(_)) => Ok(None),
-            Ok(index) if index.schema != SCHEMA_VERSION => Err(DataError::Schema(index.schema)),
             index => index.map(Some),
         }
     }

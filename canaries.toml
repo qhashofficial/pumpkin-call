@@ -1,0 +1,33 @@
+# Facts that hold on the master branch of Pumpkin. `pumpkin-codegraph update` publishes no graph of master
+# that lacks one: either an extractor stopped seeing a layer, or Pumpkin changed and the fact has
+# to go from this list.
+#
+# `in` is an edge that ends at the node and `out` one that starts there. With neither, the node
+# has to exist.
+
+facts = [
+  { node = "event:PlayerInteractEvent", in = "fires", platform = "java" },
+  { node = "event:PlayerInteractEvent", in = "fires", platform = "bedrock" },
+  { node = "event:BlockBreakEvent", in = "fires", platform = "common" },
+  { node = "packet:java:serverbound:play:use_item", out = "dispatched_in" },
+  { node = "packet:java:serverbound:play:use_item", out = "handled_by" },
+  { node = "packet:java:clientbound:play:set_time", out = "sent_by" },
+  { node = "packet:bedrock:serverbound:SText", out = "dispatched_in" },
+  { node = "packet:bedrock:serverbound:SText", out = "handled_by" },
+  { node = "packet:bedrock:clientbound:CSetTime", out = "sent_by" },
+  { node = "wit:v0.2/player/player.set-skin", out = "implemented_by" },
+  { node = "wit-type:v0.2/player/player" },
+  { node = "api:pumpkin_plugin_api::Plugin::on_load" },
+  { node = "config:networking.java.view_distance", in = "reads" },
+  { node = "command:time", out = "registered_in" },
+  { node = "command:time", out = "executed_by" },
+  { node = "command:time", out = "requires" },
+  { node = "block:ChestBlock", out = "registered_in" },
+  { node = "block_entity:ChestBlockEntity", out = "registered_in" },
+  { node = "item:AxeItem", out = "registered_in" },
+  { node = "entity:COW", out = "registered_in" },
+  { node = "entity:COW", out = "has_goal" },
+  { node = "goal:SwimGoal", out = "added_in" },
+  { node = "entity:OCELOT", out = "spawn_rule" },
+  { node = "data:sound", in = "uses" },
+]

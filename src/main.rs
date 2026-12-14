@@ -5,6 +5,7 @@ mod defs;
 mod diff;
 mod extract;
 mod fetch;
+mod gate;
 mod graph;
 mod mcp;
 mod query;
@@ -67,6 +68,11 @@ fn cli() -> Command {
                 ),
         )
         .subcommand(
+            Command::new("verify-data")
+                .about("Check every graph in a directory of published graphs.")
+                .arg(Arg::new("dir").required(true)),
+        )
+        .subcommand(
             Command::new("index")
                 .about("Build the graph of one commit and print its SHA-256.")
                 .arg(
@@ -85,7 +91,13 @@ fn cli() -> Command {
         .subcommand(
             Command::new("update")
                 .about("Refresh the graphs and reports published from a directory (run by CI).")
-                .arg(Arg::new("dir").required(true)),
+                .arg(Arg::new("dir").required(true))
+                .arg(
+                    Arg::new("accept-loss")
+                        .long("accept-loss")
+                        .action(ArgAction::SetTrue)
+                        .help("Publish even if much of what the last run published is gone."),
+                ),
         )
 }
 
@@ -122,7 +134,10 @@ fn run(dir: &Path, cache: &Path, matches: &ArgMatches) -> Result<String> {
         return Ok(String::new());
     };
     // `diff` names its two graphs itself, and the server takes a ref with every call.
-    let asks = !matches!(name, "refs" | "diff" | "fetch" | "index" | "mcp" | "update");
+    let asks = !matches!(
+        name,
+        "refs" | "diff" | "fetch" | "index" | "mcp" | "update" | "verify-data"
+    );
     if sub.contains_id("ref") && !asks {
         bail!("--ref does not apply to `{name}`");
     }
@@ -141,6 +156,7 @@ fn run(dir: &Path, cache: &Path, matches: &ArgMatches) -> Result<String> {
             Ok(String::new())
         }
         "fetch" => fetch::run(dir, cache, &args["from"]),
+        "verify-data" => Ok(data::verify(&dir.join(&args["dir"]))?.list()),
         "index" => {
             let graph = store::index(&store::checkout(dir)?, &args["commit"])?;
             if let Some(out) = args.get("out") {
@@ -148,7 +164,10 @@ fn run(dir: &Path, cache: &Path, matches: &ArgMatches) -> Result<String> {
             }
             Ok(format!("{}  {}\n", graph.sha256, graph.meta["commit"]))
         }
-        "update" => update::run(&store, &store::checkout(dir)?, &dir.join(&args["dir"])),
+        "update" => {
+            let (repo, data) = (store::checkout(dir)?, dir.join(&args["dir"]));
+            update::run(&store, &repo, &data, sub.get_flag("accept-loss"))
+        }
         _ => query::run(&store, name, &args),
     }
 }

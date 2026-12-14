@@ -54,7 +54,32 @@ pub struct CSetTime { pub time: i64 }
 impl CSetTime { pub fn new(time: i64) -> Self { Self { time } } }
 ",
     ),
+    (
+        "crates/pumpkin-protocol/src/bedrock/server/text.rs",
+        "#[packet(9)]\npub struct SText { pub message: String }\n",
+    ),
+    (
+        "crates/pumpkin-protocol/src/bedrock/client/set_time.rs",
+        "#[packet(10)]
+pub struct CSetTime { pub time: VarInt }
+impl CSetTime { pub fn new(time: i32) -> Self { Self { time: VarInt(time) } } }
+",
+    ),
     ("crates/pumpkin-core/Cargo.toml", "[package]\nname = \"pumpkin-core\"\n"),
+    (
+        "crates/pumpkin-core/src/net/bedrock/mod.rs",
+        "use pumpkin_protocol::bedrock::server::text::SText;
+impl BedrockClient {
+    pub fn handle_play_packet(&self, packet: &RawPacket) {
+        match packet.id {
+            SText::PACKET_ID => self.handle_chat_message(&SText::read(reader)),
+            _ => {}
+        }
+    }
+    pub fn handle_chat_message(&self, packet: &SText) {}
+}
+",
+    ),
     (
         "crates/pumpkin-core/src/net/java/mod.rs",
         "use pumpkin_protocol::java::server::play::SUseItem;
@@ -106,20 +131,76 @@ impl PlayerInteractEvent {
 ",
     ),
     (
+        "crates/pumpkin-core/src/plugin/api/events/block/block_break.rs",
+        "#[derive(Event, Clone)]
+pub struct BlockBreakEvent { pub exp: u32 }
+impl BlockBreakEvent { pub fn new(exp: u32) -> Self { Self { exp } } }
+",
+    ),
+    (
         "crates/pumpkin-core/src/world/mod.rs",
         "use pumpkin_data::sound::Sound;
+use pumpkin_protocol::java::client::play::CSetTime;
 pub struct Server { pub advanced_config: AdvancedConfiguration }
 impl World {
     /** Runs one tick.
     Players come first. */
     pub fn tick(&self, server: &Server) {
-        let distance = server.advanced_config.networking.view_distance;
+        let distance = server.advanced_config.networking.java.view_distance;
         self.broadcast(&CSetTime::new(1));
         self.play(Sound::Click);
         let _ = PlayerInteractEvent::get_name_static();
     }
+    pub fn break_block(&self, server: &Server) {
+        server.plugin_manager.fire_blocking(server, BlockBreakEvent::new(3));
+    }
 }
 ",
+    ),
+    (
+        "crates/pumpkin-core/src/world/time.rs",
+        "use pumpkin_protocol::bedrock::client::set_time::CSetTime;
+impl LevelTime { pub fn send_time(&self) { self.broadcast(&CSetTime::new(1)); } }
+",
+    ),
+    (
+        "crates/pumpkin-core/src/world/natural_spawner.rs",
+        "fn is_valid_spawn_floor(entity_type: &'static EntityType) -> bool {
+    entity_type == &EntityType::OCELOT
+}
+",
+    ),
+    (
+        "crates/pumpkin-core/src/entity/type.rs",
+        "pub fn from_type(entity: Entity) -> Arc<dyn EntityBase> {
+    match entity.entity_type.id {
+        id if id == EntityType::COW.id => CowEntity::new(entity),
+        id if id == EntityType::OCELOT.id => OcelotEntity::new(entity),
+    }
+}
+",
+    ),
+    (
+        "crates/pumpkin-core/src/entity/passive/cow.rs",
+        "pub struct CowEntity;
+impl CowEntity {
+    pub fn new(entity: Entity) -> Arc<Self> {
+        goal_selector.add_goal(0, Box::new(SwimGoal::default()));
+    }
+}
+",
+    ),
+    (
+        "crates/pumpkin-core/src/entity/ai/goal/swim.rs",
+        "pub struct SwimGoal;\nimpl Goal for SwimGoal { fn can_start(&self) -> bool { true } }\n",
+    ),
+    (
+        "crates/pumpkin-core/src/item/items/mod.rs",
+        "pub fn default_registry() -> Arc<ItemRegistry> { manager.register(AxeItem); }\n",
+    ),
+    (
+        "crates/pumpkin-core/src/item/items/axe.rs",
+        "pub struct AxeItem;\nimpl ItemBehaviour for AxeItem { fn use_on_block(&self) {} }\n",
     ),
     (
         "crates/pumpkin-core/src/command/commands/mod.rs",
@@ -137,6 +218,47 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
 }
 ",
     ),
+    (
+        "crates/pumpkin-core/src/block/registry.rs",
+        "pub fn default_registry() -> Arc<BlockRegistry> {
+    let mut manager = BlockRegistry::default();
+    manager.register(ChestBlock);
+    manager.register(TrappedChestBlock);
+    manager.register_fluid(FlowingWater);
+    manager
+}
+",
+    ),
+    (
+        "crates/pumpkin-core/src/block/blocks/chests.rs",
+        "#[pumpkin_block(\"minecraft:chest\")]
+pub struct ChestBlock;
+impl BlockBehaviour for ChestBlock { fn placed(&self) {} }
+#[pumpkin_block(\"minecraft:trapped_chest\")]
+pub struct TrappedChestBlock;
+",
+    ),
+    (
+        "crates/pumpkin-core/src/block/entities/types.rs",
+        "pub struct ChestBlockEntity;
+impl ChestBlockEntity { pub const ID: &'static str = \"minecraft:chest\"; }
+impl BlockEntity for ChestBlockEntity { fn tick(&self) {} }
+pub struct SmokerBlockEntity;
+impl SmokerBlockEntity { pub const ID: &'static str = \"minecraft:smoker\"; }
+impl BlockEntity for SmokerBlockEntity {}
+",
+    ),
+    (
+        "crates/pumpkin-core/src/block/entities/mod.rs",
+        "pub fn block_entity_from_nbt(nbt: &NbtCompound) -> Option<Arc<dyn BlockEntity>> {
+    match id {
+        types::ChestBlockEntity::ID => Some(Arc::new(types::ChestBlockEntity::from_nbt(nbt, pos))),
+        types::SmokerBlockEntity::ID => Some(Arc::new(types::SmokerBlockEntity::from_nbt(nbt, pos))),
+        _ => None,
+    }
+}
+",
+    ),
     ("crates/pumpkin-config/Cargo.toml", "[package]\nname = \"pumpkin-config\"\n"),
     (
         "crates/pumpkin-config/src/lib.rs",
@@ -150,12 +272,13 @@ impl LoadConfiguration for PumpkinConfig {
     }
 }
 pub struct AdvancedConfiguration { pub networking: NetworkingConfig }
-pub struct NetworkingConfig {
+pub struct NetworkingConfig { pub java: JavaConfig }
+pub struct JavaConfig {
     /// How far players see.
     pub view_distance: u8,
     pub max_players: u32,
 }
-impl Default for NetworkingConfig {
+impl Default for JavaConfig {
     fn default() -> Self {
         let max_players = 20;
         Self { view_distance: 10, max_players }
@@ -175,6 +298,11 @@ interface player {
     }
 }
 ",
+    ),
+    ("crates/pumpkin-plugin-api/Cargo.toml", "[package]\nname = \"pumpkin-plugin-api\"\n"),
+    (
+        "crates/pumpkin-plugin-api/src/lib.rs",
+        "pub trait Plugin { fn on_load(&self, context: Context) -> Result<()>; }\n",
     ),
     ("crates/pumpkin-wasm-host/Cargo.toml", "[package]\nname = \"pumpkin-wasm-host\"\n"),
     (
@@ -313,11 +441,11 @@ fn layers_link_the_right_code() -> Result<()> {
     assert!(out_to(&g, "wit:v0.2/player/player.kick", "implemented_by").is_empty());
 
     let key = g
-        .node("config:networking.view_distance")
+        .node("config:networking.java.view_distance")
         .context("config key")?;
     assert_eq!(s(&key.data, "default"), "10");
     let shorthand = g
-        .node("config:networking.max_players")
+        .node("config:networking.java.max_players")
         .context("shorthand key")?;
     assert_eq!(s(&shorthand.data, "default"), "20");
     assert_eq!(key.doc, "How far players see.");

@@ -14,8 +14,8 @@ use crate::data::{
     DataError, GraphFile, Index, LogEntry, Master, Release, Tool, graph_path, plain,
 };
 use crate::graph::{Graph, SCHEMA_VERSION};
-use crate::store::{RELEASES, Store, git};
-use crate::{diff, sanitize};
+use crate::store::{self, RELEASES, Store, git};
+use crate::{diff, gate, sanitize};
 
 /// Merged pull requests are linked here.
 const PULLS: &str = "https://github.com/Pumpkin-MC/Pumpkin/pull/";
@@ -25,8 +25,9 @@ const REPORTS: usize = 40;
 const LOG: usize = 500;
 const LISTED: usize = 30;
 
-/// Updates `data` from the checkout `repo` and returns what it did.
-pub fn run(store: &Store, repo: &Path, data: &Path) -> Result<String> {
+/// Updates `data` from the checkout `repo` and returns what it did. Losing much of what the last
+/// run published is an error unless it is accepted.
+pub fn run(store: &Store, repo: &Path, data: &Path, accept_loss: bool) -> Result<String> {
     let mut done = String::new();
     let head = git(repo, &["rev-parse", "HEAD"])?;
     let previous = match Index::read(data) {
@@ -54,34 +55,39 @@ pub fn run(store: &Store, repo: &Path, data: &Path) -> Result<String> {
         releases.push(Release { tag, graph });
     }
 
-    let mut log = Vec::new();
-    let mut master = None;
-    if let Some(previous) = &previous {
-        log.clone_from(&previous.log);
-        let last = &previous.master;
-        if last.graph.commit != head {
-            // The reports start from the graph of the last run. One from another schema is no
-            // use, so its commit is indexed again; after a rewritten history it is gone.
-            let before = stored(&last.graph.commit)?;
-            if let Some(before) = before.or_else(|| store.built(repo, &last.graph.commit).ok()) {
-                let range = format!("{}..{head}", last.graph.commit);
-                report_commits(store, repo, data, &range, before, &mut log, &mut done)?;
-            }
-        } else if previous.schema == SCHEMA_VERSION {
-            master = Some(last.clone());
-        }
+    let last = previous.as_ref().map(|p| &p.master);
+    let known = stored(&head)?;
+    let new = known.is_none();
+    if new && let Some(release) = current.and_then(|index| index.releases.last()) {
+        same_extractor(repo, data, release)?;
     }
-    let master = if let Some(master) = master {
-        master
-    } else {
-        let graph = store.built(repo, &head)?;
+    let graph = known.map_or_else(|| store.built(repo, &head), Ok)?;
+    let replaced = previous.as_ref().filter(|_| !accept_loss);
+    gate::check(&graph, &releases, replaced)?;
+    if new {
         graph.save(&graph_path(data, &head))?;
-        Master {
-            graph: GraphFile::new(&graph),
+    }
+    let master = GraphFile::new(&graph);
+    let master = match last {
+        Some(last) if last.graph.sha256 == master.sha256 => last.clone(),
+        _ => Master {
+            graph: master,
             indexed_at: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
-        }
+            counts: gate::counts(&graph),
+            warnings: graph.warnings.len(),
+        },
     };
 
+    let mut log = previous.as_ref().map_or_else(Vec::new, |p| p.log.clone());
+    if let Some(last) = last.filter(|last| last.graph.commit != head) {
+        // The reports start from the graph of the last run. One from another schema is no use,
+        // so its commit is indexed again; after a rewritten history it is gone.
+        let before = stored(&last.graph.commit)?;
+        if let Some(before) = before.or_else(|| store.built(repo, &last.graph.commit).ok()) {
+            let range = format!("{}..{head}", last.graph.commit);
+            report_commits(store, repo, data, &range, before, &mut log, &mut done)?;
+        }
+    }
     log.drain(..log.len().saturating_sub(LOG));
     let index = Index {
         schema: SCHEMA_VERSION.into(),
@@ -98,6 +104,21 @@ pub fn run(store: &Store, repo: &Path, data: &Path) -> Result<String> {
     index.write(data)?;
     remove_old_graphs(data, &index)?;
     Ok(done)
+}
+
+/// Checks that this version still builds the graph published for `release`. Published graphs are
+/// kept, so with an extractor that changed and a schema that did not, `master` would differ from
+/// them in more than what Pumpkin changed.
+fn same_extractor(repo: &Path, data: &Path, release: &Release) -> Result<()> {
+    let published = release.graph.open(data)?;
+    let built = store::index(repo, &release.graph.commit)?;
+    let content = |g: Graph| (g.nodes, g.edges, g.warnings);
+    if content(published) == content(built) {
+        return Ok(());
+    }
+    let tag = &release.tag;
+    let reason = format!("this version builds another graph of release {tag} with the same schema");
+    Err(gate::Refused(vec![reason]).into())
 }
 
 /// The release tags `HEAD` contains and their commits, oldest first.
@@ -315,17 +336,110 @@ mod tests {
         Ok(())
     }
 
+    /// Asserts that `data` holds `published` and maybe graphs no index names yet.
+    fn untouched(data: &Path, published: &[(PathBuf, Vec<u8>)]) -> Result<()> {
+        let mut now = files(data)?;
+        now.retain(|file| published.contains(file) || !file.0.starts_with(data.join("graphs")));
+        assert!(now == published, "a published file changed");
+        Ok(())
+    }
+
+    #[test]
+    fn a_lost_layer_is_not_published() -> Result<()> {
+        let sandbox = Sandbox::new()?;
+        let (data, update) = (sandbox.path("data"), ["update", "../data"]);
+        sandbox.run("pumpkin", &update)?;
+        let published = files(&data)?;
+        // The arms move into a macro that no extractor knows.
+        let table = sandbox.path("pumpkin/crates/pumpkin-core/src/block/entities/mod.rs");
+        let arms = fs::read_to_string(&table)?;
+        fs::write(&table, arms.replace("match id {", "arms! {"))?;
+        sandbox.commit("refactor: move the arms (#8)")?;
+        let error = sandbox.fail("pumpkin", &update)?;
+        assert!(
+            error.contains("\n- `block_entity` went from 2 to 0"),
+            "{error}"
+        );
+        assert!(
+            error.contains("\n- block_entity:ChestBlockEntity "),
+            "{error}"
+        );
+        untouched(&data, &published)?;
+        // The facts have to hold in any case.
+        let error = sandbox.fail("pumpkin", &["update", "../data", "--accept-loss"])?;
+        assert!(!error.contains(" went from "), "{error}");
+        assert!(
+            error.contains("\n- block_entity:ChestBlockEntity "),
+            "{error}"
+        );
+        untouched(&data, &published)
+    }
+
+    #[test]
+    fn a_loss_can_be_accepted() -> Result<()> {
+        let sandbox = Sandbox::new()?;
+        let (data, update) = (sandbox.path("data"), ["update", "../data"]);
+        sandbox.run("pumpkin", &update)?;
+        let published = files(&data)?;
+        let registry = sandbox.path("pumpkin/crates/pumpkin-core/src/block/registry.rs");
+        let code = fs::read_to_string(&registry)?;
+        fs::write(
+            &registry,
+            code.replace("manager.register(TrappedChestBlock);", ""),
+        )?;
+        let commit = sandbox.commit("refactor: drop a block (#9)")?;
+        let error = sandbox.fail("pumpkin", &update)?;
+        assert_eq!(error, "nothing is published:\n- `block` went from 2 to 1");
+        untouched(&data, &published)?;
+        sandbox.run("pumpkin", &["update", "../data", "--accept-loss"])?;
+        assert_eq!(Index::read(&data)?.master.graph.commit, commit);
+        assert_eq!(sandbox.run("pumpkin", &update)?, "");
+        Ok(())
+    }
+
+    #[test]
+    fn a_changed_extractor_needs_a_new_schema() -> Result<()> {
+        let sandbox = Sandbox::new()?;
+        let commit = sandbox.git(&["rev-parse", "HEAD"])?;
+        sandbox.git(&["tag", "1.0.0"])?;
+        let (data, update) = (sandbox.path("data"), ["update", "../data", "--accept-loss"]);
+        sandbox.run("pumpkin", &update)?;
+        // The release as an extractor would have seen it that knew one thing less.
+        let mut index = Index::read(&data)?;
+        let path = graph_path(&data, &commit);
+        let mut graph = Graph::load(&path)?;
+        graph.nodes.pop().context("a node")?;
+        let graph = graph.seal()?;
+        graph.save(&path)?;
+        index.releases[0].graph = GraphFile::new(&graph);
+        index.master.graph = GraphFile::new(&graph);
+        index.write(&data)?;
+        let published = files(&data)?;
+        fs::write(sandbox.path("pumpkin/README.md"), "# Pumpkin\n")?;
+        sandbox.commit("docs: say hello (#2)")?;
+        let error = sandbox.fail("pumpkin", &update)?;
+        assert_eq!(
+            error,
+            "nothing is published:\n- this version builds another graph of release 1.0.0 with \
+             the same schema"
+        );
+        untouched(&data, &published)
+    }
+
     #[test]
     fn a_new_commit_gets_a_report_and_replaces_the_master_graph() -> Result<()> {
         let sandbox = Sandbox::new()?;
         let update = ["update", "../data"];
         sandbox.run("pumpkin", &update)?;
-        let fire = "crates/pumpkin-core/src/net/bedrock/play/inventory_action.rs";
-        fs::write(sandbox.path("pumpkin").join(fire), "")?;
-        let subject = "fix: stop [a](http://b.c) \u{1b}[31m`Vec<u8>` ![x] fire\u{202e} site (#7)";
+        let fire = "crates/pumpkin-core/src/net/bedrock/play/interact.rs";
+        fs::write(
+            sandbox.path("pumpkin").join(fire),
+            "impl BedrockClient { pub fn handle_interaction(&self) { PlayerInteractEvent::new(1); } }",
+        )?;
+        let subject = "fix: add [a](http://b.c) \u{1b}[31m`Vec<u8>` ![x] fire\u{202e} site (#7)";
         let commit = sandbox.commit(subject)?;
         let done = sandbox.run("pumpkin", &update)?;
-        let clean = "fix: stop [a](http://b.c) `Vec<u8>` ![x] fire site (#7)";
+        let clean = "fix: add [a](http://b.c) `Vec<u8>` ![x] fire site (#7)";
         assert_eq!(done, format!("{} {clean}\n", &commit[..9]));
 
         let data = sandbox.path("data");
@@ -341,7 +455,7 @@ mod tests {
         let report = fs::read_to_string(data.join(report))?;
         assert!(report.contains("event `PlayerInteractEvent`"), "{report}");
         // Nothing in a subject is markup where it is shown.
-        let shown = r"fix: stop \[a\](http://b.c) \`Vec\<u8\>\` !\[x\] fire site";
+        let shown = r"fix: add \[a\](http://b.c) \`Vec\<u8\>\` !\[x\] fire site";
         let title = format!("# [#7]({PULLS}7) {shown}\n");
         assert!(report.starts_with(&title), "{report}");
         let readme = fs::read_to_string(data.join("README.md"))?;

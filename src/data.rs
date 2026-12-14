@@ -1,6 +1,8 @@
 //! A directory of published graphs. `index.json` names the commits it covers and the sum of
 //! each graph, `graphs/<commit>.json.gz` holds them.
 
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::{error, fmt, fs, io, iter};
 
@@ -39,6 +41,9 @@ pub struct Master {
     pub graph: GraphFile,
     /// Unix time.
     pub indexed_at: u64,
+    /// Nodes and edges of each kind, to notice when a layer gets lost.
+    pub counts: BTreeMap<String, usize>,
+    pub warnings: usize,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -129,6 +134,15 @@ impl Index {
         Ok(index)
     }
 
+    /// Reads `index.json` of `dir` if its graphs can be read too.
+    pub fn open(dir: &Path) -> Result<Self, DataError> {
+        let index = Self::read(dir)?;
+        if index.schema != SCHEMA_VERSION {
+            return Err(DataError::Schema(index.schema));
+        }
+        Ok(index)
+    }
+
     pub fn write(&self, dir: &Path) -> io::Result<()> {
         fs::write(dir.join(INDEX), serde_json::to_string_pretty(self)? + "\n")
     }
@@ -137,6 +151,16 @@ impl Index {
     pub fn versions(&self) -> impl Iterator<Item = (&str, &GraphFile)> {
         let releases = self.releases.iter().rev();
         iter::once((MASTER, &self.master.graph)).chain(releases.map(|r| (r.tag.as_str(), &r.graph)))
+    }
+
+    /// One line for each graph.
+    pub fn list(&self) -> String {
+        self.versions()
+            .fold(String::new(), |mut out, (name, graph)| {
+                let (commit, date) = (&graph.commit, &graph.commit_date);
+                let _ = writeln!(out, "{name}  {commit:.12}  {date:.10}");
+                out
+            })
     }
 
     /// The graph with this name, or of the commit that starts with these 7 or more digits.
@@ -159,7 +183,7 @@ pub fn plain(name: &str) -> bool {
 
 /// Reads everything `index.json` names and returns the index.
 pub fn verify(dir: &Path) -> Result<Index, DataError> {
-    let index = Index::read(dir)?;
+    let index = Index::open(dir)?;
     for (_, graph) in index.versions() {
         graph.open(dir)?;
     }
@@ -227,6 +251,40 @@ mod tests {
     }
 
     const ASK: [&str; 4] = ["--data", "../data", "fires", "PlayerInteractEvent"];
+
+    #[test]
+    fn verify_data_reads_every_graph() -> Result<()> {
+        let sandbox = published()?;
+        let release = sandbox.git(&["rev-parse", "HEAD"])?;
+        fs::write(sandbox.path("pumpkin/README.md"), "# Pumpkin\n")?;
+        let master = sandbox.commit("docs: say hello (#2)")?;
+        sandbox.run("pumpkin", &["update", "../data"])?;
+        let verify = ["verify-data", "../data"];
+        let date = sandbox.git(&["log", "-1", "--format=%cs"])?;
+        assert_eq!(
+            sandbox.run("elsewhere", &verify)?,
+            format!("master  {master:.12}  {date}\n1.0.0  {release:.12}  {date}\n")
+        );
+
+        // Only the release is damaged.
+        let file = graph_path(&sandbox.path("data"), &release);
+        let whole = fs::read(&file)?;
+        let reason = |text: &str| format!("the graph of {release} is refused: {text}");
+        fs::write(&file, &whole[..whole.len() / 2])?;
+        let error = sandbox.fail("elsewhere", &verify)?;
+        assert!(error.starts_with(&reason("")), "{error}");
+        fs::remove_file(&file)?;
+        let error = sandbox.fail("elsewhere", &verify)?;
+        assert!(error.starts_with(&reason("opening ")), "{error}");
+        fs::write(&file, &whole)?;
+
+        edit(&sandbox, |index| index["schema"] = json!("999"))?;
+        let error = sandbox.fail("elsewhere", &verify)?;
+        assert!(error.contains("have schema 999"), "{error}");
+        let error = sandbox.fail("elsewhere", &["verify-data", "."])?;
+        assert!(error.starts_with("no published graphs in "), "{error}");
+        Ok(())
+    }
 
     #[test]
     fn a_damaged_graph_is_refused() -> Result<()> {

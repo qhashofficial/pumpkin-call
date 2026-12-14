@@ -1,6 +1,5 @@
 //! Downloads the published graphs: the `data` branch of the pumpkin-codegraph repository, with git.
 
-use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
@@ -40,16 +39,7 @@ pub fn run(dir: &Path, cache: &Path, from: &str) -> Result<String> {
         fs::rename(&current, work.path().join("old"))?;
     }
     fs::rename(&new, &current)?;
-
-    let mut out = String::new();
-    for (name, graph) in index.versions() {
-        let _ = writeln!(
-            out,
-            "{name}  {:.12}  {:.10}",
-            graph.commit, graph.commit_date
-        );
-    }
-    Ok(out)
+    Ok(index.list())
 }
 
 #[cfg(test)]
