@@ -2,7 +2,7 @@
 name = "pumpkin-codegraph"
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.97"
+rust-version = "1.99"
 description = "Unofficial code map of the Pumpkin Minecraft server"
 license = "GPL-3.0-only"
 publish = false

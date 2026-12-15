@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST: "1.99.0"
+
+jobs:
+  lint:
+    name: Format, lints and dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST" --profile minimal --component clippy,rustfmt && rustup default "$RUST"
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo install --locked cargo-deny@0.20.2
+      - run: cargo deny --locked check
+
+  test:
+    name: Tests
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      PUMPKIN: https://github.com/Pumpkin-MC/Pumpkin
+      RELEASE: 0.3.0+26.4-26.70
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Build the graph of a Pumpkin release
+        run: |
+          git clone --quiet --depth 1 --branch "$RELEASE" "$PUMPKIN" "$RUNNER_TEMP/pumpkin"
+          cd "$RUNNER_TEMP/pumpkin"
+          "$GITHUB_WORKSPACE/target/release/pumpkin-codegraph" index --commit HEAD > "$GITHUB_WORKSPACE/sum.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sum-${{ matrix.os }}
+          path: sum.txt
+          retention-days: 1
+
+  same-graph:
+    name: Same graph on every system
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sum-*
+      - run: |
+          head sum-*/sum.txt
+          [ "$(cat sum-*/sum.txt | sort -u | wc -l)" -eq 1 ]

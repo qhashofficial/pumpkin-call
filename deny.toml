@@ -1,0 +1,29 @@
+[advisories]
+version = 2
+yanked = "deny"
+
+[licenses]
+version = 2
+allow = ["GPL-3.0-only", "MIT", "Unicode-3.0", "Zlib"]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# The binary has nothing to call the network with. It runs git for that.
+deny = [
+    "attohttpc",
+    "boring-sys",
+    "curl",
+    "hyper",
+    "isahc",
+    "minreq",
+    "native-tls",
+    "openssl-sys",
+    "reqwest",
+    "rustls",
+    "ureq",
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
