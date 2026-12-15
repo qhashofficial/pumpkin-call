@@ -354,6 +354,7 @@ pub fn answer(a: &Graph, b: &Graph, section: Option<&str>, page: usize) -> Resul
             );
         }
         let _ = writeln!(out, "protocols: {} → {}", protocols(a), protocols(b));
+        let _ = writeln!(out, "Other changes to the code are not counted.");
         let _ = writeln!(out, "The entries come one section at a time: {ids}.");
         return Ok(out);
     };
@@ -492,6 +493,8 @@ mod tests {
         assert_eq!(row, ["config", "300", "100", "600", "Config"]);
         assert!(answer.lines().count() < 15, "{answer}");
         assert!(answer.contains("wit, sdk, events, packets, config, commands, registries, data"));
+        // Zeros do not mean that the code is the same.
+        assert!(answer.contains("Other changes to the code are not counted."));
         Ok(())
     }
 

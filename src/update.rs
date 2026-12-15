@@ -14,7 +14,7 @@ use crate::data::{
     DataError, GraphFile, Index, LogEntry, Master, Release, Tool, graph_path, plain,
 };
 use crate::graph::{Graph, SCHEMA_VERSION};
-use crate::store::{self, RELEASES, Store, git};
+use crate::store::{self, Store, git};
 use crate::{diff, gate, sanitize};
 
 /// Merged pull requests are linked here.
@@ -42,7 +42,8 @@ pub fn run(store: &Store, repo: &Path, data: &Path, accept_loss: bool) -> Result
     };
 
     let mut releases = Vec::new();
-    for (tag, commit) in release_tags(repo)? {
+    for tag in store::release_tags(repo)?.into_iter().filter(|t| plain(t)) {
+        let commit = git(repo, &["rev-parse", &format!("{tag}^{{commit}}")])?;
         let graph = if let Some(graph) = stored(&commit)? {
             graph
         } else {
@@ -79,13 +80,17 @@ pub fn run(store: &Store, repo: &Path, data: &Path, accept_loss: bool) -> Result
     };
 
     let mut log = previous.as_ref().map_or_else(Vec::new, |p| p.log.clone());
-    if let Some(last) = last.filter(|last| last.graph.commit != head) {
-        // The reports start from the graph of the last run. One from another schema is no use,
-        // so its commit is indexed again; after a rewritten history it is gone.
-        let before = stored(&last.graph.commit)?;
-        if let Some(before) = before.or_else(|| store.built(repo, &last.graph.commit).ok()) {
-            let range = format!("{}..{head}", last.graph.commit);
+    let last = last.map(|last| &last.graph.commit);
+    if let Some(last) = last.filter(|last| **last != head) {
+        if git(repo, &["cat-file", "-e", last]).is_ok() {
+            // The reports start from the graph of the last run. One from another schema is no
+            // use, so its commit is indexed again.
+            let before = stored(last)?.map_or_else(|| store.built(repo, last), Ok)?;
+            let range = format!("{last}..{head}");
             report_commits(store, repo, data, &range, before, &mut log, &mut done)?;
+        } else {
+            // Somebody rewrote the history, or the clone is shallow.
+            let _ = writeln!(done, "no reports: this checkout does not have {last}");
         }
     }
     log.drain(..log.len().saturating_sub(LOG));
@@ -99,7 +104,7 @@ pub fn run(store: &Store, repo: &Path, data: &Path, accept_loss: bool) -> Result
         releases,
         log,
     };
-    release_reports(data, &index, current.is_some())?;
+    release_reports(data, &index, current)?;
     write(&data.join("README.md"), &readme(&index))?;
     index.write(data)?;
     remove_old_graphs(data, &index)?;
@@ -119,17 +124,6 @@ fn same_extractor(repo: &Path, data: &Path, release: &Release) -> Result<()> {
     let tag = &release.tag;
     let reason = format!("this version builds another graph of release {tag} with the same schema");
     Err(gate::Refused(vec![reason]).into())
-}
-
-/// The release tags and their commits, oldest first.
-fn release_tags(repo: &Path) -> Result<Vec<(String, String)>> {
-    let tags = git(repo, &["tag", "--list", RELEASES, "--sort=version:refname"])?;
-    let tags = tags.lines().filter(|tag| plain(tag));
-    tags.map(|tag| {
-        let commit = git(repo, &["rev-parse", &format!("{tag}^{{commit}}")])?;
-        Ok((tag.to_string(), commit))
-    })
-    .collect()
 }
 
 /// Writes a report for each commit of `range` that changed something since `before`, the
@@ -211,9 +205,13 @@ fn write(path: &Path, text: &str) -> Result<()> {
     fs::write(path, text).with_context(|| format!("writing {}", path.display()))
 }
 
-/// Writes the reports between releases, unless `keep` and they are there already, and the one
-/// on what `master` has since the last release.
-fn release_reports(data: &Path, index: &Index, keep: bool) -> Result<()> {
+/// Writes the reports between releases, unless they are there from the last run on the same
+/// graphs, and the one on what `master` has since the last release.
+fn release_reports(data: &Path, index: &Index, last: Option<&Index>) -> Result<()> {
+    let same = |release: &Release| {
+        let before = last.and_then(|index| index.find(&release.tag));
+        before.is_some_and(|graph| graph.sha256 == release.graph.sha256)
+    };
     let report = |path: PathBuf, title: &str, from: &GraphFile, to: &GraphFile| {
         let (a, b) = (from.open(data)?, to.open(data)?);
         write(&path, &diff::markdown(title, &a, &b, &diff::diff(&a, &b)))
@@ -221,7 +219,7 @@ fn release_reports(data: &Path, index: &Index, keep: bool) -> Result<()> {
     for pair in index.releases.windows(2) {
         let (from, to) = (&pair[0], &pair[1]);
         let path = data.join(format!("diffs/{}..{}.md", from.tag, to.tag));
-        if !(keep && path.exists()) {
+        if !(same(from) && same(to) && path.exists()) {
             let title = format!("Changes from {} to {}", from.tag, to.tag);
             report(path, &title, &from.graph, &to.graph)?;
         }
@@ -271,7 +269,7 @@ fn readme(index: &Index) -> String {
         let (a, b) = (&pair[0].tag, &pair[1].tag);
         let _ = writeln!(out, "- [{a} to {b}](diffs/{a}..{b}.md)");
     }
-    out.push_str("\n## Latest commits on master that changed something\n\n");
+    out.push_str("\n## Latest commits on master with a report\n\n");
     let reported = index.log.iter().rev().filter_map(|entry| {
         let report = entry.report.as_ref()?;
         let subject = escape(&entry.subject);
@@ -312,7 +310,9 @@ mod tests {
             .git(&["tag", "0/not a release"])
             .err()
             .context("git takes no spaces")?;
-        sandbox.git(&["tag", "0/odd"])?;
+        for odd in ["0/odd", "0,odd"] {
+            sandbox.git(&["tag", odd])?;
+        }
         let update = ["update", "../data"];
         assert_eq!(sandbox.run("pumpkin", &update)?, "indexed 1.0.0\n");
         let first = files(&sandbox.path("data"))?;
@@ -336,6 +336,30 @@ mod tests {
     }
 
     #[test]
+    fn releases_are_found_with_any_settings_of_git() -> Result<()> {
+        let sandbox = Sandbox::new()?;
+        for tag in ["1.0.0", "1.9.0", "1.10.0"] {
+            sandbox.git(&["tag", tag])?;
+        }
+        // `git tag` prints several names on a line then.
+        sandbox.git(&["config", "column.ui", "always"])?;
+        let list = sandbox.run("pumpkin", &["refs"])?;
+        let names = |list: &str| -> Vec<String> {
+            let names = list.lines().filter_map(|line| line.split_once("  "));
+            names.map(|(name, _)| name.to_string()).collect()
+        };
+        assert_eq!(
+            names(&list),
+            ["local", "master", "1.10.0", "1.9.0", "1.0.0"],
+            "{list}"
+        );
+        sandbox.run("pumpkin", &["update", "../data"])?;
+        let list = sandbox.run("elsewhere", &["refs", "--data", "../data"])?;
+        assert_eq!(names(&list), ["master", "1.10.0", "1.9.0", "1.0.0"]);
+        Ok(())
+    }
+
+    #[test]
     fn a_release_from_a_branch_is_indexed() -> Result<()> {
         let sandbox = Sandbox::new()?;
         sandbox.git(&["tag", "1.0.0"])?;
@@ -348,6 +372,64 @@ mod tests {
         let index = Index::read(&sandbox.path("data"))?;
         let last = index.releases.last().context("a release")?;
         assert_eq!((last.tag.as_str(), &last.graph.commit), ("1.0.1", &patch));
+        Ok(())
+    }
+
+    #[test]
+    fn a_release_that_moved_gets_a_new_report() -> Result<()> {
+        let sandbox = Sandbox::new()?;
+        let update = ["update", "../data"];
+        sandbox.git(&["tag", "1.0.0"])?;
+        fs::write(sandbox.path("pumpkin/README.md"), "# Pumpkin\n")?;
+        sandbox.commit("docs: say hello (#2)")?;
+        sandbox.git(&["tag", "1.0.1"])?;
+        sandbox.run("pumpkin", &update)?;
+        let report = sandbox.path("data/diffs/1.0.0..1.0.1.md");
+        let event = "event `PlayerInteractEvent`";
+        assert!(!fs::read_to_string(&report)?.contains(event));
+
+        let fire = "pumpkin/crates/pumpkin-core/src/net/bedrock/play/interact.rs";
+        fs::write(
+            sandbox.path(fire),
+            "impl BedrockClient { pub fn handle_interaction(&self) { PlayerInteractEvent::new(1); } }",
+        )?;
+        sandbox.commit("fix: add a fire site (#3)")?;
+        sandbox.git(&["tag", "--force", "1.0.1"])?;
+        let error = sandbox.fail("pumpkin", &update)?;
+        assert!(error.contains("release 1.0.1 is now "), "{error}");
+        sandbox.run("pumpkin", &["update", "../data", "--accept-loss"])?;
+        let report = fs::read_to_string(&report)?;
+        assert!(report.contains(event), "{report}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_rewritten_master_is_published() -> Result<()> {
+        let sandbox = Sandbox::new()?;
+        let update = ["update", "../data"];
+        sandbox.run("pumpkin", &update)?;
+        let gone = sandbox.git(&["rev-parse", "HEAD"])?;
+        sandbox.git(&[
+            "commit",
+            "--quiet",
+            "--amend",
+            "--message",
+            "feat: begin again",
+        ])?;
+        sandbox.git(&["reflog", "expire", "--expire=now", "--all"])?;
+        sandbox.git(&["prune", "--expire=now"])?;
+        assert!(sandbox.git(&["cat-file", "-e", &gone]).is_err());
+        let commit = sandbox.git(&["rev-parse", "HEAD"])?;
+
+        // No report can start from a commit that is gone.
+        let done = sandbox.run("pumpkin", &update)?;
+        assert_eq!(
+            done,
+            format!("no reports: this checkout does not have {gone}\n")
+        );
+        let index = Index::read(&sandbox.path("data"))?;
+        assert_eq!(index.master.graph.commit, commit);
+        assert_eq!(index.log.len(), 0);
         Ok(())
     }
 

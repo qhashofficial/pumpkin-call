@@ -58,7 +58,7 @@ pub struct LogEntry {
     pub commit: String,
     pub date: String,
     pub subject: String,
-    /// The report on the commit, if it changed anything a graph shows.
+    /// The report on the commit, if there was anything to report.
     pub report: Option<String>,
 }
 

@@ -14,9 +14,6 @@ use anyhow::{Context, Error, Result, anyhow, bail};
 /// The ref that means the working tree.
 pub const LOCAL: &str = "local";
 
-/// What git calls the release tags of Pumpkin.
-pub const RELEASES: &str = "[0-9]*";
-
 /// Git in the repository `repo`, even inside a hook of another one, and without questions.
 fn git_in(repo: &Path) -> Command {
     let mut git = Command::new("git");
@@ -154,11 +151,9 @@ impl Store {
     fn versions(&self) -> Result<Vec<Version>> {
         let mut out: Vec<Version> = Vec::new();
         if let Some(repo) = &self.checkout {
-            let tags = git(
-                repo,
-                &["tag", "--list", RELEASES, "--sort=-version:refname"],
-            )?;
-            for name in iter::once(MASTER).chain(tags.lines()) {
+            let tags = release_tags(repo)?;
+            let newest_first = tags.iter().rev().map(String::as_str);
+            for name in iter::once(MASTER).chain(newest_first) {
                 let found = git(repo, &["log", "-1", "--format=%H %cs", name, "--"]);
                 if let Some((commit, date)) = found.as_deref().ok().and_then(|f| f.split_once(' '))
                 {
@@ -199,6 +194,14 @@ impl Store {
         }
         Ok(out)
     }
+}
+
+/// The release tags of Pumpkin in `repo`, oldest first. What `git tag` prints depends on the
+/// settings of the user.
+pub fn release_tags(repo: &Path) -> Result<Vec<String>> {
+    let list = "for-each-ref --sort=version:refname --format=%(refname:strip=2) refs/tags/[0-9]*";
+    let list: Vec<&str> = list.split(' ').collect();
+    Ok(git(repo, &list)?.lines().map(str::to_string).collect())
 }
 
 /// The Pumpkin checkout `dir` is in.
@@ -351,7 +354,9 @@ mod tests {
             bail!("{:?}", graph.warnings);
         };
         assert!(first.starts_with(&format!("{code}: ")), "{first}");
-        assert!(second.contains(&format!(" {wit}: ")), "{second}");
+        assert!(second.starts_with("WIT v0.2 did not load: "), "{second}");
+        // Windows writes a path in another way.
+        assert!(!second.contains(['/', '\\']), "{second}");
         assert_eq!(index(&repo, "HEAD")?.sha256, graph.sha256);
         Ok(())
     }
