@@ -89,6 +89,9 @@ fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
     for entry in entries {
         let path = entry?.path();
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if name.starts_with('.') {
+            continue;
+        }
         if path.is_dir() {
             if !SKIP_DIRS.contains(&name) {
                 collect_rs(&path, out)?;

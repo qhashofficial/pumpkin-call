@@ -374,14 +374,15 @@ fn relations(g: &Graph, query: &str, incoming: bool) -> String {
     if n.kind == "fn" {
         out.push_str("(plain function calls are not in the graph)\n");
     }
-    if found.len() > 1 {
-        let _ = writeln!(
-            out,
-            "(other matches: {}; use `search {query}`)",
-            found.len() - 1
-        );
+    out + &others(&found, query)
+}
+
+/// How many nodes match besides the first, which is the one the answer is about.
+fn others(found: &[&Node], query: &str) -> String {
+    match found.len() {
+        0 | 1 => String::new(),
+        all => format!("(other matches: {}; use `search {query}`)\n", all - 1),
     }
-    out
 }
 
 /// Where an event is built and fired, by edition, with the enum cases used at each site.
@@ -446,7 +447,7 @@ fn fires(g: &Graph, query: &str) -> String {
     if let Some(w) = n.data.get("wasm").and_then(Value::as_str) {
         let _ = writeln!(out, "Wasm plugins: yes ({w})");
     }
-    out
+    out + &others(&found, query)
 }
 
 /// Packets by vanilla name, struct, constant or id (`0x40`, `64`).
@@ -528,6 +529,18 @@ mod tests {
         assert_eq!(lines[1], "  reads (1)", "{answer}");
         let answer = sandbox.run("pumpkin", &["callees", "set-skin"])?;
         assert!(answer.contains("\n  implemented_by (1)\n"), "{answer}");
+        Ok(())
+    }
+
+    #[test]
+    fn an_answer_about_one_match_counts_the_others() -> Result<()> {
+        let sandbox = Sandbox::new()?;
+        let answer = sandbox.run("pumpkin", &["fires", "BREAKEVENT"])?;
+        assert!(answer.contains("\nevent BlockBreakEvent"), "{answer}");
+        assert!(!answer.contains("other matches"), "{answer}");
+        let answer = sandbox.run("pumpkin", &["fires", "Event"])?;
+        let hint = "\n(other matches: 1; use `search Event`)\n";
+        assert!(answer.ends_with(hint), "{answer}");
         Ok(())
     }
 

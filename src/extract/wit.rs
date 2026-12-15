@@ -29,9 +29,13 @@ pub fn extract(src: &Source, defs: &Defs, g: &mut Graph) {
     for version in &versions {
         match api(src, &base.join(version), version, g) {
             Ok(index) => link_hosts(src, defs, version, versions.len() == 1, &index, g),
-            Err(err) => g
-                .warnings
-                .push(format!("WIT {version} did not load: {err:#}")),
+            Err(err) => {
+                // The error has the full path, and a commit is in another directory every time.
+                let root = src.root.join("").display().to_string();
+                let err = format!("{err:#}").replace(&root, "");
+                g.warnings
+                    .push(format!("WIT {version} did not load: {err}"));
+            }
         }
     }
 }

@@ -91,7 +91,8 @@ impl fmt::Display for DataError {
             Self::Index(reason) => write!(f, "{INDEX} cannot be read: {reason}"),
             Self::Schema(found) => write!(
                 f,
-                "the published graphs have schema {found} and this pumpkin-codegraph reads schema {SCHEMA_VERSION}"
+                "the published graphs have schema {found} and this pumpkin-codegraph reads schema \
+                 {SCHEMA_VERSION}: update pumpkin-codegraph or run `pumpkin-codegraph fetch` again"
             ),
             Self::Graph { commit, reason } => {
                 write!(f, "the graph of {commit} is refused: {reason}")
@@ -190,7 +191,8 @@ pub fn verify(dir: &Path) -> Result<Index, DataError> {
     Ok(index)
 }
 
-fn hex(text: &str, digits: usize) -> bool {
+/// Whether `text` is a commit or a sum with this many digits.
+pub fn hex(text: &str, digits: usize) -> bool {
     text.len() == digits && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 

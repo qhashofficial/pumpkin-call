@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::{fs, iter};
 
-use crate::data::{DataError, Index, MASTER};
+use crate::data::{DataError, Index, MASTER, hex};
 use crate::graph::Graph;
 use crate::{extract, sanitize};
 use anyhow::{Context, Error, Result, anyhow, bail};
@@ -28,7 +28,9 @@ fn git_in(repo: &Path) -> Command {
     ] {
         git.env_remove(var);
     }
-    git.env("GIT_TERMINAL_PROMPT", "0").arg("-C").arg(repo);
+    git.env("GIT_TERMINAL_PROMPT", "0")
+        .args(["-c", "log.showSignature=false", "-C"])
+        .arg(repo);
     git
 }
 
@@ -227,6 +229,8 @@ pub fn index(repo: &Path, spec: &str) -> Result<Graph> {
         }
     }
     let date = git(repo, &["log", "-1", "--format=%cI", &commit])?;
+    // Newer versions of git write `Z` for this zone, and the date is part of the sum.
+    let date = date.replace('Z', "+00:00");
     graph.meta.insert("commit".into(), commit);
     graph.meta.insert("commit_date".into(), date);
     graph.seal()
@@ -235,10 +239,10 @@ pub fn index(repo: &Path, spec: &str) -> Result<Graph> {
 /// The commit a tag, a branch or any other git revision names in `repo`.
 fn commit_of(repo: &Path, spec: &str) -> Result<String> {
     let commit = format!("{spec}^{{commit}}");
-    let Ok(commit) = git(repo, &["rev-parse", "--verify", "--quiet", &commit]) else {
-        bail!("`{spec}` is not a git ref here; use a tag, a branch or a commit");
-    };
-    Ok(commit)
+    match git(repo, &["rev-parse", "--verify", "--quiet", &commit]) {
+        Ok(commit) if hex(&commit, 40) => Ok(commit),
+        _ => bail!("`{spec}` is not a git ref here; use a tag, a branch or a commit"),
+    }
 }
 
 /// Writes the files of `commit` to the empty directory `dir`. The working tree and the
@@ -308,6 +312,60 @@ mod tests {
         let loaded = Graph::load(&file)?;
         assert_eq!(loaded.sha256, first.sha256);
         assert_eq!(loaded.meta["commit"], commit);
+        Ok(())
+    }
+
+    #[test]
+    fn the_version_and_the_settings_of_git_do_not_matter() -> Result<()> {
+        let sandbox = Sandbox::new()?;
+        let tree = sandbox.git(&["write-tree"])?;
+        let who = "test <test@example.com> 1767323045 +0000";
+        let signature = "-----BEGIN PGP SIGNATURE-----\n \n AA==\n -----END PGP SIGNATURE-----";
+        let commit = sandbox.path("commit");
+        fs::write(
+            &commit,
+            format!(
+                "tree {tree}\nauthor {who}\ncommitter {who}\ngpgsig {signature}\n\nfeat: signed\n"
+            ),
+        )?;
+        let commit = commit.to_string_lossy();
+        let commit = sandbox.git(&["hash-object", "-t", "commit", "-w", &commit])?;
+        sandbox.git(&["config", "log.showSignature", "true"])?;
+        let graph = index(&sandbox.path("pumpkin"), &commit)?;
+        // Newer versions print `Z` for this zone.
+        assert_eq!(graph.meta["commit_date"], "2026-01-02T03:04:05+00:00");
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_parsed_is_named_the_same_way_every_time() -> Result<()> {
+        let sandbox = Sandbox::new()?;
+        let repo = sandbox.path("pumpkin");
+        let wit = "crates/pumpkin-plugin-wit/v0.2";
+        let code = "crates/pumpkin-core/src/world/mod.rs";
+        fs::write(repo.join(wit).join("player.wit"), "interface {")?;
+        fs::write(repo.join(code), "fn broken( {")?;
+        sandbox.commit("feat: broken")?;
+        let graph = index(&repo, "HEAD")?;
+        let [first, second] = &graph.warnings[..] else {
+            bail!("{:?}", graph.warnings);
+        };
+        assert!(first.starts_with(&format!("{code}: ")), "{first}");
+        assert!(second.contains(&format!(" {wit}: ")), "{second}");
+        assert_eq!(index(&repo, "HEAD")?.sha256, graph.sha256);
+        Ok(())
+    }
+
+    #[test]
+    fn hidden_files_are_not_read() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        tests::fixture(dir.path())?;
+        let json = || anyhow::Ok(serde_json::to_string(&extract::index(dir.path())?)?);
+        let clean = json()?;
+        // macOS keeps attributes in such files on a disk that has no place for them.
+        let world = dir.path().join("crates/pumpkin-core/src/world");
+        fs::write(world.join("._mod.rs"), b"\x00\x05\x16\x07\xb0")?;
+        assert_eq!(json()?, clean);
         Ok(())
     }
 
@@ -385,6 +443,7 @@ mod tests {
             "HEAD HEAD",
             "HEAD\n",
             "HEAD..HEAD",
+            "^HEAD",
             "HEAD:assets/packets.json",
             "../../etc/passwd",
         ] {
@@ -439,6 +498,23 @@ mod tests {
                 format!("`{unknown}` is not a version pumpkin-codegraph has here: master, 1.0.0")
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn graphs_of_another_version_ask_for_an_update() -> Result<()> {
+        let sandbox = Sandbox::new()?;
+        sandbox.run("pumpkin", &["update", "../data"])?;
+        let index = sandbox.path("data/index.json");
+        let schema = format!("\"schema\": \"{}\"", crate::graph::SCHEMA_VERSION);
+        let old = fs::read_to_string(&index)?.replacen(&schema, "\"schema\": \"1\"", 1);
+        fs::write(&index, old)?;
+        let error = sandbox.fail("elsewhere", &["refs", "--data", "../data"])?;
+        assert!(error.contains("have schema 1"), "{error}");
+        assert!(
+            error.ends_with("update pumpkin-codegraph or run `pumpkin-codegraph fetch` again"),
+            "{error}"
+        );
         Ok(())
     }
 

@@ -1,5 +1,5 @@
-//! Cleans the text a graph takes from Pumpkin's source, so that it holds nothing a reader
-//! cannot see and no comment of any length.
+//! Cleans the text a graph takes from Pumpkin's source: what a reader cannot see goes, and long
+//! comments are cut.
 
 use serde_json::Value;
 
