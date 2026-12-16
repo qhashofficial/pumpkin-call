@@ -46,12 +46,13 @@ pub const SECTIONS: [(&str, &str, &[&str]); 8] = [
     ("data", "Generated data", &["data_table"]),
 ];
 
-pub fn diff(a: &Graph, b: &Graph) -> Vec<Section> {
+/// The sections of what changed. Without `docs` it does not matter which nodes have a comment.
+pub fn diff(a: &Graph, b: &Graph, docs: bool) -> Vec<Section> {
     SECTIONS
         .iter()
         .map(|(id, title, kinds)| {
-            let fa = fingerprints(a, kinds);
-            let fb = fingerprints(b, kinds);
+            let fa = fingerprints(a, kinds, docs);
+            let fb = fingerprints(b, kinds, docs);
             let mut section = Section {
                 id,
                 title,
@@ -88,11 +89,11 @@ enum Field {
 type Fields = BTreeMap<&'static str, Field>;
 
 /// Per node: a label and the fields compared between refs.
-fn fingerprints(g: &Graph, kinds: &[&str]) -> BTreeMap<String, (String, Fields)> {
+fn fingerprints(g: &Graph, kinds: &[&str], docs: bool) -> BTreeMap<String, (String, Fields)> {
     g.nodes
         .iter()
         .filter(|n| kinds.contains(&n.kind.as_str()))
-        .map(|n| (n.key.clone(), (label(n), fields(g, n))))
+        .map(|n| (n.key.clone(), (label(n), fields(g, n, docs))))
         .collect()
 }
 
@@ -153,7 +154,7 @@ fn data_str(n: &Node, key: &str) -> String {
     }
 }
 
-fn fields(g: &Graph, n: &Node) -> Fields {
+fn fields(g: &Graph, n: &Node, docs: bool) -> Fields {
     let text = |key: &str| Field::Text(data_str(n, key));
     // A list of names, or of fields as `name: type`.
     let list = |key: &str| {
@@ -175,7 +176,7 @@ fn fields(g: &Graph, n: &Node) -> Fields {
         let edges = g.out_edges(&n.key).filter(|e| e.kind == kind);
         Field::Set(edges.map(|e| fn_id(g, &e.dst)).collect())
     };
-    let documented = Field::Text((!n.doc.is_empty()).to_string());
+    let documented = Field::Text((docs && !n.doc.is_empty()).to_string());
     let signature = Field::Text(n.signature.clone());
     let mut f = Fields::new();
     match n.kind.as_str() {
@@ -338,14 +339,19 @@ fn delta(old: &BTreeSet<String>, new: &BTreeSet<String>) -> String {
 /// Bytes of the entries on one page of an answer.
 const PAGE: usize = 24 * 1024;
 
-/// What changed from `a` to `b` as an answer: the counts of every section, or one page of the
-/// entries of `section`.
-pub fn answer(a: &Graph, b: &Graph, section: Option<&str>, page: usize) -> Result<String> {
+/// `sections`, which is what changed from `a` to `b`, as an answer: the counts of every section,
+/// or one page of the entries of `section`.
+pub fn answer(
+    a: &Graph,
+    b: &Graph,
+    sections: &[Section],
+    section: Option<&str>,
+    page: usize,
+) -> Result<String> {
     let ids = SECTIONS.map(|(id, ..)| id).join(", ");
-    let sections = diff(a, b);
     let Some(id) = section else {
         let mut out = String::from("section     added  removed  changed\n");
-        for s in &sections {
+        for s in sections {
             let (added, removed, changed) = (s.added.len(), s.removed.len(), s.changed.len());
             let _ = writeln!(
                 out,
@@ -462,6 +468,10 @@ mod tests {
     use super::*;
     use crate::tests::Sandbox;
 
+    fn answer(a: &Graph, b: &Graph, section: Option<&str>, page: usize) -> Result<String> {
+        super::answer(a, b, &diff(a, b, true), section, page)
+    }
+
     /// A graph with the config keys `ids`, each with `default` as its default value.
     fn config(ids: std::ops::Range<u32>, default: &str) -> Graph {
         let mut g = Graph::default();
@@ -479,6 +489,26 @@ mod tests {
         }
         g.finish();
         g
+    }
+
+    #[test]
+    fn without_docs_a_new_comment_is_no_change() {
+        let graph = |doc: &str| {
+            let mut g = Graph::default();
+            g.add(Node {
+                key: "api:Color".into(),
+                kind: "api".into(),
+                name: "Color".into(),
+                doc: doc.into(),
+                ..Node::default()
+            });
+            g
+        };
+        let changed = |docs| {
+            let sections = diff(&graph(""), &graph("A colour."), docs);
+            sections.iter().map(|s| s.changed.len()).sum::<usize>()
+        };
+        assert_eq!((changed(true), changed(false)), (1, 0));
     }
 
     #[test]

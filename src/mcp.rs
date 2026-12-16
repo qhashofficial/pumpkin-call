@@ -6,23 +6,23 @@ use std::io::{BufRead, Write};
 use anyhow::Result;
 use serde_json::{Map, Value, json};
 
-use crate::store::Store;
-use crate::{query, tools};
+use crate::query::{self, Graphs};
+use crate::tools;
 
 /// Versions of the protocol that have all this server does, newest first.
 const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
-pub fn serve(store: &Store, mut input: impl BufRead, mut output: impl Write) -> Result<()> {
+pub fn serve(graphs: &dyn Graphs, mut input: impl BufRead, mut output: impl Write) -> Result<()> {
     let mut line = Vec::new();
     while input.read_until(b'\n', &mut line)? > 0 {
         let reply = match serde_json::from_slice(&line) {
             _ if line.trim_ascii().is_empty() => None,
             // Version 2025-03-26 has batches.
             Ok(Value::Array(batch)) => {
-                let replies: Vec<Value> = batch.iter().filter_map(|m| handle(store, m)).collect();
+                let replies: Vec<Value> = batch.iter().filter_map(|m| handle(graphs, m)).collect();
                 (!replies.is_empty()).then(|| replies.into())
             }
-            Ok(msg) => handle(store, &msg),
+            Ok(msg) => handle(graphs, &msg),
             Err(e) => Some(error(&Value::Null, -32700, &format!("parse error: {e}"))),
         };
         if let Some(reply) = reply {
@@ -43,7 +43,7 @@ fn ok(id: &Value, result: &Value) -> Value {
 }
 
 /// Answers one message; notifications get no reply.
-fn handle(store: &Store, msg: &Value) -> Option<Value> {
+fn handle(graphs: &dyn Graphs, msg: &Value) -> Option<Value> {
     let Some(method) = msg["method"].as_str() else {
         return Some(error(&msg["id"], -32600, "a request needs a method"));
     };
@@ -72,7 +72,7 @@ fn handle(store: &Store, msg: &Value) -> Option<Value> {
             let none = Map::new();
             let given = params["arguments"].as_object().unwrap_or(&none);
             let args = tool.arguments(given);
-            let answer = args.and_then(|args| query::run(store, tool.name, &args));
+            let answer = args.and_then(|args| query::run(graphs, tool.name, &args));
             // The model reads the error and can call again.
             let failed = answer.is_err();
             let text = answer.unwrap_or_else(|e| format!("{e:#}"));
@@ -90,6 +90,7 @@ mod tests {
     use anyhow::Context;
 
     use super::*;
+    use crate::store::Store;
     use crate::tests::Sandbox;
 
     fn store(sandbox: &Sandbox) -> Store {

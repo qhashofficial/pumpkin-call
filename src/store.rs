@@ -4,10 +4,12 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::{fs, iter};
 
 use crate::data::{DataError, Index, MASTER, hex};
 use crate::graph::Graph;
+use crate::query::Graphs;
 use crate::{extract, sanitize};
 use anyhow::{Context, Error, Result, anyhow, bail};
 
@@ -50,7 +52,7 @@ pub struct Store {
     data: PathBuf,
     /// Graphs built from commits of a checkout, one file per commit.
     built: PathBuf,
-    /// Whether the graphs handed out keep their comments and descriptions.
+    /// Whether answers have comments and descriptions.
     docs: bool,
 }
 
@@ -77,24 +79,6 @@ impl Store {
         }
     }
 
-    /// The ref to ask when the caller names none.
-    pub const fn default_ref(&self) -> &'static str {
-        if self.checkout.is_some() {
-            LOCAL
-        } else {
-            MASTER
-        }
-    }
-
-    /// The graph a ref names.
-    pub fn open(&self, spec: &str) -> Result<Graph> {
-        let mut graph = self.find(spec)?;
-        if !self.docs {
-            graph.nodes.iter_mut().for_each(|n| n.doc.clear());
-        }
-        Ok(graph)
-    }
-
     fn find(&self, spec: &str) -> Result<Graph> {
         if let Some(repo) = &self.checkout {
             if spec == LOCAL {
@@ -116,8 +100,7 @@ impl Store {
         if known.is_empty() {
             return Err(self.nothing());
         }
-        let known = known.join(", ");
-        bail!("`{spec}` is not a version pumpkin-codegraph has here: {known}");
+        Err(unknown(spec, &known))
     }
 
     /// The index of the published graphs, if there are any.
@@ -177,9 +160,10 @@ impl Store {
         }
         Ok(out)
     }
+}
 
-    /// The list of versions as text.
-    pub fn refs(&self) -> Result<String> {
+impl Graphs for Store {
+    fn refs(&self) -> Result<String> {
         let mut out = String::new();
         if self.checkout.is_some() {
             out.push_str("local  the working tree of this checkout (used when no ref is given)\n");
@@ -194,6 +178,28 @@ impl Store {
         }
         Ok(out)
     }
+
+    fn default_ref(&self) -> &'static str {
+        if self.checkout.is_some() {
+            LOCAL
+        } else {
+            MASTER
+        }
+    }
+
+    fn open(&self, spec: &str) -> Result<Arc<Graph>> {
+        self.find(spec).map(Arc::new)
+    }
+
+    fn docs(&self) -> bool {
+        self.docs
+    }
+}
+
+/// The error for a name that is none of the `known` ones.
+pub fn unknown(spec: &str, known: &[String]) -> Error {
+    let known = known.join(", ");
+    anyhow!("`{spec}` is not a version pumpkin-codegraph has here: {known}")
 }
 
 /// The release tags of Pumpkin in `repo`, oldest first. What `git tag` prints depends on the

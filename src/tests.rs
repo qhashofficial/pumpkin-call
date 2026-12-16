@@ -516,7 +516,7 @@ fn diff_reports_a_lost_fire_site() -> Result<()> {
         "impl BedrockClient { pub fn handle_inventory_action(&self) {} }\n",
     )?;
     let after = extract::index(dir.path())?;
-    let sections = diff::diff(&before, &after);
+    let sections = diff::diff(&before, &after, true);
     let events = sections
         .iter()
         .find(|s| s.title == "Plugin events")
@@ -529,6 +529,10 @@ fn diff_reports_a_lost_fire_site() -> Result<()> {
         "{}",
         events.changed[0]
     );
-    assert!(diff::diff(&after, &after).iter().all(Section::is_empty));
+    assert!(
+        diff::diff(&after, &after, true)
+            .iter()
+            .all(Section::is_empty)
+    );
     Ok(())
 }

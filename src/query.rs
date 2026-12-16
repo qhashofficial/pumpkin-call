@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
+use std::sync::Arc;
 
 use anyhow::{Result, bail};
 use serde_json::Value;
@@ -10,41 +11,58 @@ use crate::diff;
 use crate::extract::{platform_summary, platforms, short};
 use crate::graph::{Edge, Graph, Node, s};
 use crate::sanitize::{TEXT, cut};
-use crate::store::Store;
+
+/// Where the graphs of an answer come from.
+pub trait Graphs {
+    /// The list of versions as text.
+    fn refs(&self) -> Result<String>;
+    /// The ref to ask when the caller names none.
+    fn default_ref(&self) -> &'static str;
+    /// The graph a ref names.
+    fn open(&self, spec: &str) -> Result<Arc<Graph>>;
+    /// Whether answers have the comments and descriptions of Pumpkin's authors.
+    fn docs(&self) -> bool;
+}
 
 /// Answers a call of the tool `name` with arguments its table entry allows. The answer starts
 /// with the graph it came from and ends with what the index could not read.
-pub fn run(store: &Store, name: &str, args: &HashMap<String, String>) -> Result<String> {
+pub fn run(graphs: &dyn Graphs, name: &str, args: &HashMap<String, String>) -> Result<String> {
+    let docs = graphs.docs();
     let arg = |key: &str| args.get(key).map_or("", String::as_str);
     if name == "refs" {
-        return store.refs();
+        return graphs.refs();
     }
     if name == "diff" {
         let (from, to) = (arg("from"), arg("to"));
-        let (a, b) = (store.open(from)?, store.open(to)?);
+        let (a, b) = (graphs.open(from)?, graphs.open(to)?);
         let page = args.get("page").map_or("1", String::as_str);
         let Ok(page) = page.parse() else {
             bail!("`{page}` is not a page number");
         };
         let section = args.get("section").map(String::as_str);
-        let changes = diff::answer(&a, &b, section, page)?;
+        let changes = diff::answer(&a, &b, &diff::diff(&a, &b, docs), section, page)?;
         let body = format!("from {}to   {}{changes}", header(from, &a), header(to, &b));
         return Ok(limited(&body, &(warnings(&a) + &warnings(&b))));
     }
     let q = arg("query");
     let spec = args.get("ref").map(String::as_str);
-    let spec = spec.unwrap_or_else(|| store.default_ref());
-    let g = store.open(spec)?;
+    let spec = spec.unwrap_or_else(|| graphs.default_ref());
+    let g = graphs.open(spec)?;
     let answer = match name {
-        "card" => cards(&g, q, &[]),
+        "card" => cards(&g, q, &[], docs),
         "callers" => relations(&g, q, true),
         "callees" => relations(&g, q, false),
         "fires" => fires(&g, q),
-        "packet" => packet(&g, q),
-        "wit" => cards(&g, q, &["wit_function", "wit_type"]),
-        "config" => cards(&g, q, &["config"]),
-        "command" => cards(&g, q.trim_start_matches('/'), &["command", "permission"]),
-        "data" => cards(&g, q, &["data_table"]),
+        "packet" => packet(&g, q, docs),
+        "wit" => cards(&g, q, &["wit_function", "wit_type"], docs),
+        "config" => cards(&g, q, &["config"], docs),
+        "command" => cards(
+            &g,
+            q.trim_start_matches('/'),
+            &["command", "permission"],
+            docs,
+        ),
+        "data" => cards(&g, q, &["data_table"], docs),
         "search" => match search(&g, q, &[]).0 {
             found if found.is_empty() => nothing(q),
             found => list(&found),
@@ -130,15 +148,49 @@ fn norm(s: &str) -> String {
     s.to_lowercase().replace(['-', ' '], "_")
 }
 
+/// One byte of ASCII text as `norm` writes it.
+const fn norm_byte(b: u8) -> u8 {
+    match b {
+        b'-' | b' ' => b'_',
+        _ => b.to_ascii_lowercase(),
+    }
+}
+
+/// Whether `norm(text)` is `query`. A search asks this for every node, so it does not allocate.
+fn same(text: &str, query: &str) -> bool {
+    if !text.is_ascii() {
+        return norm(text) == query;
+    }
+    text.len() == query.len() && text.bytes().map(norm_byte).eq(query.bytes())
+}
+
+/// Whether `norm(text)` contains `query`.
+fn holds(text: &str, query: &str) -> bool {
+    if !text.is_ascii() {
+        return norm(text).contains(query);
+    }
+    let Some((&first, rest)) = query.as_bytes().split_first() else {
+        return true;
+    };
+    let text = text.as_bytes();
+    (0..text.len().saturating_sub(rest.len())).any(|at| {
+        norm_byte(text[at]) == first
+            && text[at + 1..]
+                .iter()
+                .zip(rest)
+                .all(|(a, b)| norm_byte(*a) == *b)
+    })
+}
+
 /// Whether `query`, normalised, is the name of a node, the last part of it, or another name of
 /// the same thing.
 fn names(n: &Node, query: &str) -> bool {
     let separator = if n.kind == "config" { "." } else { "::" };
-    norm(&n.name) == query
-        || norm(n.name.rsplit(separator).next().unwrap_or("")) == query
-        || norm(s(&n.data, "struct")) == query
-        || norm(s(&n.data, "qualified")) == query
-        || norm(s(&n.data, "constant")) == query
+    same(&n.name, query)
+        || same(n.name.rsplit(separator).next().unwrap_or(""), query)
+        || same(s(&n.data, "struct"), query)
+        || same(s(&n.data, "qualified"), query)
+        || same(s(&n.data, "constant"), query)
 }
 
 /// Nodes of `kinds`, or of all without any, that `query` names or whose name or key contains it.
@@ -153,7 +205,7 @@ fn search<'a>(g: &'a Graph, query: &str, kinds: &[&str]) -> (Vec<&'a Node>, usiz
     let pool = pool.filter(|n| kinds.is_empty() || kinds.contains(&n.kind.as_str()));
     let mut found: Vec<(bool, &Node)> = pool
         .map(|n| (names(n, &q), n))
-        .filter(|(named, n)| *named || norm(&n.name).contains(&q) || norm(&n.key).contains(&q))
+        .filter(|(named, n)| *named || holds(&n.name, &q) || holds(&n.key, &q))
         .collect();
     found.sort_by_key(|(named, n)| (!named, rank(n), n.name.len(), &n.key));
     let named = found.iter().filter(|(named, _)| *named).count();
@@ -249,7 +301,7 @@ fn edge_line(g: &Graph, e: &Edge, other: &str, incoming: bool) -> String {
 }
 
 /// Everything known about one node.
-fn card(g: &Graph, n: &Node) -> String {
+fn card(g: &Graph, n: &Node, docs: bool) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "{} {}", n.kind, n.name);
     if !n.file.is_empty() {
@@ -258,7 +310,7 @@ fn card(g: &Graph, n: &Node) -> String {
     if !n.signature.is_empty() {
         let _ = writeln!(out, "  {}", cut(&n.signature, TEXT));
     }
-    if !n.doc.is_empty() {
+    if docs && !n.doc.is_empty() {
         let _ = writeln!(out, "{}", indent(&n.doc, "  /// "));
     }
     if n.kind == "event" {
@@ -310,13 +362,13 @@ fn nothing(query: &str) -> String {
 }
 
 /// Cards for the best matches, or a list when there are many.
-fn cards(g: &Graph, query: &str, kinds: &[&str]) -> String {
+fn cards(g: &Graph, query: &str, kinds: &[&str], docs: bool) -> String {
     let found = find(g, query, kinds);
     match found.len() {
         0 => nothing(query),
         1..=CARDS => found
             .iter()
-            .map(|n| card(g, n))
+            .map(|n| card(g, n, docs))
             .collect::<Vec<_>>()
             .join("\n"),
         _ => list(&found),
@@ -451,7 +503,7 @@ fn fires(g: &Graph, query: &str) -> String {
 }
 
 /// Packets by vanilla name, struct, constant or id (`0x40`, `64`).
-fn packet(g: &Graph, query: &str) -> String {
+fn packet(g: &Graph, query: &str, docs: bool) -> String {
     let id = query.strip_prefix("0x").map_or_else(
         || query.parse::<i64>().ok(),
         |h| i64::from_str_radix(h, 16).ok(),
@@ -472,7 +524,7 @@ fn packet(g: &Graph, query: &str) -> String {
         0 => format!("no packet matches `{query}`\n"),
         1..=CARDS => found
             .iter()
-            .map(|n| card(g, n))
+            .map(|n| card(g, n, docs))
             .collect::<Vec<_>>()
             .join("\n"),
         _ => {
@@ -510,6 +562,17 @@ mod tests {
     fn sum(sandbox: &Sandbox) -> Result<String> {
         let printed = sandbox.run("pumpkin", &["index", "--commit", "HEAD"])?;
         Ok(printed.chars().take(16).collect())
+    }
+
+    #[test]
+    fn a_search_compares_normalised_names() {
+        for text in ["Set-Skin set_skin", "skin", "ŁUK-skin", "SKIN", "ski", ""] {
+            for query in ["skin", "set_skin_set", "łuk_skin", "k", ""] {
+                assert_eq!(same(text, query), norm(text) == query, "{text} {query}");
+                let contains = norm(text).contains(query);
+                assert_eq!(holds(text, query), contains, "{text} {query}");
+            }
+        }
     }
 
     #[test]

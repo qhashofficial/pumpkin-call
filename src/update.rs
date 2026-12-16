@@ -159,7 +159,7 @@ fn report_commits(
             }
             None => escape(&subject),
         };
-        let sections = diff::diff(&before, &new);
+        let sections = diff::diff(&before, &new, true);
         let report = sections.iter().any(|s| !s.is_empty()).then(|| {
             let number = pr.map(|n| format!("-pr{n}")).unwrap_or_default();
             format!("diffs/master/{date}-{}{number}.md", &commit[..9])
@@ -214,7 +214,10 @@ fn release_reports(data: &Path, index: &Index, last: Option<&Index>) -> Result<(
     };
     let report = |path: PathBuf, title: &str, from: &GraphFile, to: &GraphFile| {
         let (a, b) = (from.open(data)?, to.open(data)?);
-        write(&path, &diff::markdown(title, &a, &b, &diff::diff(&a, &b)))
+        write(
+            &path,
+            &diff::markdown(title, &a, &b, &diff::diff(&a, &b, true)),
+        )
     };
     for pair in index.releases.windows(2) {
         let (from, to) = (&pair[0], &pair[1]);
