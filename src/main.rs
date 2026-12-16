@@ -3,17 +3,18 @@
 mod data;
 mod defs;
 mod diff;
-#[cfg(test)]
 mod endpoint;
 mod extract;
 mod fetch;
 mod gate;
 mod graph;
-#[cfg(test)]
 mod http;
+mod listen;
+mod live;
 mod mcp;
 mod query;
 mod sanitize;
+mod serve;
 mod source;
 mod store;
 #[cfg(test)]
@@ -28,16 +29,16 @@ use std::process::ExitCode;
 use anyhow::{Context, Result};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 
+use serve::Server;
 use store::Store;
 
 fn cli() -> Command {
+    let data = Arg::new("data").long("data").value_name("DIR");
     // For the commands that answer from a graph.
     let answering = |command: Command| {
         command
             .arg(
-                Arg::new("data")
-                    .long("data")
-                    .value_name("DIR")
+                data.clone()
                     .help("Answer from the published graphs in this directory."),
             )
             .arg(
@@ -67,6 +68,7 @@ fn cli() -> Command {
         .subcommand(answering(
             Command::new("mcp").about("Offer these tools over MCP on stdin and stdout"),
         ))
+        .subcommand(serve_command(data))
         .subcommand(
             Command::new("fetch")
                 .about("Download the published graphs with git")
@@ -112,6 +114,30 @@ fn cli() -> Command {
         )
 }
 
+fn serve_command(data: Arg) -> Command {
+    Command::new("serve")
+        .about("Offer these tools over MCP on HTTP, from graphs held in memory")
+        .arg(
+            Arg::new("listen")
+                .long("listen")
+                .value_name("ADDRESS")
+                .default_value("127.0.0.1:8787")
+                .help("The address to listen on, IP:PORT."),
+        )
+        .arg(data.help(
+            "The directory of published graphs. \
+             Without it: what `fetch` downloaded.",
+        ))
+        .arg(
+            Arg::new("releases")
+                .long("releases")
+                .value_name("COUNT")
+                .default_value("2")
+                .value_parser(clap::value_parser!(usize))
+                .help("How many of the newest releases to serve besides master."),
+        )
+}
+
 #[expect(clippy::print_stderr, reason = "the CLI reports errors on stderr")]
 fn main() -> ExitCode {
     let matches = cli().get_matches();
@@ -154,6 +180,11 @@ fn run(dir: &Path, cache: &Path, matches: &ArgMatches) -> Result<String> {
         "mcp" => {
             mcp::serve(&store, io::stdin().lock(), io::stdout().lock())?;
             Ok(String::new())
+        }
+        "serve" => {
+            let data = data.map_or_else(|| cache.join("data"), |data| dir.join(data));
+            let releases = sub.get_one("releases").copied().unwrap_or_default();
+            serve::run(&Server::new(&data, releases)?, given("listen"))
         }
         "fetch" => fetch::run(dir, cache, given("from")),
         "verify-data" => Ok(data::verify(&dir.join(given("dir")))?.list()),
