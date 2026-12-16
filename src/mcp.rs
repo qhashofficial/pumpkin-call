@@ -10,7 +10,7 @@ use crate::query::{self, Graphs};
 use crate::tools;
 
 /// Versions of the protocol that have all this server does, newest first.
-const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+pub const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 pub fn serve(graphs: &dyn Graphs, mut input: impl BufRead, mut output: impl Write) -> Result<()> {
     let mut line = Vec::new();
@@ -34,16 +34,21 @@ pub fn serve(graphs: &dyn Graphs, mut input: impl BufRead, mut output: impl Writ
     Ok(())
 }
 
-fn error(id: &Value, code: i64, message: &str) -> Value {
+pub fn error(id: &Value, code: i64, message: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
 }
 
-fn ok(id: &Value, result: &Value) -> Value {
+pub fn ok(id: &Value, result: &Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "result": result })
 }
 
+/// The name and the version of this server.
+pub fn server_info() -> Value {
+    json!({ "name": env!("CARGO_PKG_NAME"), "version": env!("CARGO_PKG_VERSION") })
+}
+
 /// Answers one message; notifications get no reply.
-fn handle(graphs: &dyn Graphs, msg: &Value) -> Option<Value> {
+pub fn handle(graphs: &dyn Graphs, msg: &Value) -> Option<Value> {
     let Some(method) = msg["method"].as_str() else {
         return Some(error(&msg["id"], -32600, "a request needs a method"));
     };
@@ -58,7 +63,7 @@ fn handle(graphs: &dyn Graphs, msg: &Value) -> Option<Value> {
                 &json!({
                     "protocolVersion": known.unwrap_or(&VERSIONS[0]),
                     "capabilities": { "tools": {} },
-                    "serverInfo": { "name": env!("CARGO_PKG_NAME"), "version": env!("CARGO_PKG_VERSION") },
+                    "serverInfo": server_info(),
                 }),
             )
         }

@@ -3,10 +3,14 @@
 mod data;
 mod defs;
 mod diff;
+#[cfg(test)]
+mod endpoint;
 mod extract;
 mod fetch;
 mod gate;
 mod graph;
+#[cfg(test)]
+mod http;
 mod mcp;
 mod query;
 mod sanitize;
