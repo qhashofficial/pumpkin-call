@@ -1,0 +1,11 @@
+[Unit]
+Description=Socket of the Pumpkin code map
+
+[Socket]
+ListenStream=/run/pumpkin-codegraph/http.sock
+SocketUser=www-data
+SocketGroup=www-data
+SocketMode=0660
+
+[Install]
+WantedBy=sockets.target

@@ -1,0 +1,59 @@
+[Unit]
+Description=Code map of Pumpkin over MCP
+Requires=pumpkin-codegraph.socket
+After=pumpkin-codegraph.socket
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/opt/pumpkin-codegraph/current/pumpkin-codegraph serve --listen stdin --data /var/lib/pumpkin-codegraph/current --upstream /var/lib/pumpkin-codegraph/pumpkin-master --releases 10
+# The socket is standard input. The process has no network to open another one in.
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+Restart=on-failure
+RestartSec=2
+
+# What it may use of the machine. Under pressure it slows down or dies first.
+MemoryHigh=3500M
+MemoryMax=4G
+MemorySwapMax=0
+CPUQuota=100%
+CPUWeight=20
+Nice=10
+TasksMax=64
+OOMScoreAdjust=500
+# One heap for all threads. With one for each, memory grows by a third and nothing gets faster.
+Environment=MALLOC_ARENA_MAX=1
+
+# What it may do.
+DynamicUser=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadOnlyPaths=/var/lib/pumpkin-codegraph
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateUsers=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
