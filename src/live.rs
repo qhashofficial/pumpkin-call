@@ -1,12 +1,15 @@
-//! The published graphs a server holds in memory.
+//! The published graphs a server holds in memory. They come and go as one set, so an answer
+//! never mixes two versions of the data.
 
 use std::collections::HashMap;
+use std::fs;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 
 use crate::data::{DataError, Index, MASTER};
+use crate::diff::{self, Section};
 use crate::graph::Graph;
 use crate::query::Graphs;
 use crate::store::unknown;
@@ -15,19 +18,34 @@ pub struct Live {
     pub index: Index,
     /// By their sum.
     graphs: HashMap<String, Arc<Graph>>,
+    /// What changed between two of them. Each pair is compared once, because that takes longer
+    /// than any other question.
+    diffs: Mutex<HashMap<Pair, Arc<Vec<Section>>>>,
 }
 
+/// The sums of two graphs, and whether comments count.
+type Pair = (String, String, bool);
+
 impl Live {
-    /// Reads `master` and the newest `releases` of `dir`.
-    pub fn load(dir: &Path, releases: usize) -> Result<Self, DataError> {
-        let mut index = Index::open(dir)?;
+    /// Reads `master` and the newest `releases` of `dir`. A graph that `old` has is not read again.
+    pub fn load(dir: &Path, releases: usize, old: Option<&Self>) -> Result<Self, DataError> {
+        // `dir` can be a link, and it can change while the graphs are read.
+        let dir = fs::canonicalize(dir).map_err(|_| DataError::Missing(dir.to_path_buf()))?;
+        let mut index = Index::open(&dir)?;
         let older = index.releases.len().saturating_sub(releases);
         index.releases.drain(..older);
         let mut graphs = HashMap::new();
         for (_, file) in index.versions() {
-            graphs.insert(file.sha256.clone(), Arc::new(file.open(dir)?));
+            let held = old.and_then(|old| old.graphs.get(&file.sha256));
+            let graph =
+                held.map_or_else(|| file.open(&dir).map(Arc::new), |g| Ok(Arc::clone(g)))?;
+            graphs.insert(file.sha256.clone(), graph);
         }
-        Ok(Self { index, graphs })
+        Ok(Self {
+            index,
+            graphs,
+            diffs: Mutex::default(),
+        })
     }
 }
 
@@ -35,6 +53,8 @@ impl Live {
 pub struct View {
     pub live: Arc<Live>,
     pub docs: bool,
+    /// Whether `master` is too old to be called that.
+    pub stale: bool,
 }
 
 impl Graphs for View {
@@ -48,6 +68,14 @@ impl Graphs for View {
 
     fn open(&self, spec: &str) -> Result<Arc<Graph>> {
         let index = &self.live.index;
+        if self.stale && spec == MASTER {
+            let commit = &index.master.graph.commit;
+            bail!(
+                "`master` is stale: this server's map of it is more than a week old and Pumpkin has \
+                 newer commits. Ask about a release from refs, or about {commit:.12} if the old \
+                 state is what you want"
+            );
+        }
         let Some(file) = index.find(spec) else {
             let known: Vec<String> = index.versions().map(|(name, _)| name.to_string()).collect();
             return Err(unknown(spec, &known));
@@ -58,5 +86,18 @@ impl Graphs for View {
 
     fn docs(&self) -> bool {
         self.docs
+    }
+
+    fn diff(&self, a: &Graph, b: &Graph) -> Arc<Vec<Section>> {
+        let pair = (a.sha256.clone(), b.sha256.clone(), self.docs);
+        let new = || Arc::new(diff::diff(a, b, self.docs));
+        let diffs = &self.live.diffs;
+        Arc::clone(
+            diffs
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(pair)
+                .or_insert_with(new),
+        )
     }
 }

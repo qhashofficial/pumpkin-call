@@ -115,6 +115,8 @@ fn cli() -> Command {
 }
 
 fn serve_command(data: Arg) -> Command {
+    let upstream = "A file with the newest commit of Pumpkin's master. When the graph of master \
+                    is more than a week old and of another commit, master gets no answers.";
     Command::new("serve")
         .about("Offer these tools over MCP on HTTP, from graphs held in memory")
         .arg(
@@ -122,10 +124,10 @@ fn serve_command(data: Arg) -> Command {
                 .long("listen")
                 .value_name("ADDRESS")
                 .default_value("127.0.0.1:8787")
-                .help("The address to listen on, IP:PORT."),
+                .help("IP:PORT, unix:PATH, or stdin for a Unix socket from systemd."),
         )
         .arg(data.help(
-            "The directory of published graphs. \
+            "The directory of published graphs, read again when it changes. \
              Without it: what `fetch` downloaded.",
         ))
         .arg(
@@ -135,6 +137,12 @@ fn serve_command(data: Arg) -> Command {
                 .default_value("2")
                 .value_parser(clap::value_parser!(usize))
                 .help("How many of the newest releases to serve besides master."),
+        )
+        .arg(
+            Arg::new("upstream")
+                .long("upstream")
+                .value_name("FILE")
+                .help(upstream),
         )
 }
 
@@ -183,8 +191,9 @@ fn run(dir: &Path, cache: &Path, matches: &ArgMatches) -> Result<String> {
         }
         "serve" => {
             let data = data.map_or_else(|| cache.join("data"), |data| dir.join(data));
+            let upstream = option("upstream").map(|file| dir.join(file));
             let releases = sub.get_one("releases").copied().unwrap_or_default();
-            serve::run(&Server::new(&data, releases)?, given("listen"))
+            serve::run(&Server::new(data, releases, upstream)?, given("listen"))
         }
         "fetch" => fetch::run(dir, cache, given("from")),
         "verify-data" => Ok(data::verify(&dir.join(given("dir")))?.list()),

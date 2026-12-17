@@ -1,15 +1,16 @@
 //! The public server: what each address answers, and the graphs behind it.
 
 use std::panic::{self, AssertUnwindSafe};
-use std::path::Path;
-use std::sync::Arc;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use std::{io, thread};
+use std::{fs, io, thread};
 
 use anyhow::Result;
 use serde_json::{Map, Value, json};
 
+use crate::data::{DataError, hex};
 use crate::graph::sha256;
 use crate::http::{Request, Response};
 use crate::listen::Listener;
@@ -18,9 +19,16 @@ use crate::{endpoint, tools};
 
 /// Requests answered at the same time. The rest wait in the queue of the socket.
 const WORKERS: usize = 16;
+/// How often the server looks for new data.
+const REFRESH: Duration = Duration::from_secs(30);
+/// Seconds after which a graph of `master` is too old if Pumpkin has newer commits.
+const WEEK: u64 = 7 * 24 * 60 * 60;
 
 pub struct Server {
-    live: Arc<Live>,
+    data: PathBuf,
+    releases: usize,
+    upstream: Option<PathBuf>,
+    live: RwLock<Arc<Live>>,
     /// Unix time.
     started_at: u64,
     tools_hash: String,
@@ -38,7 +46,7 @@ pub fn run(server: &Server, address: &str) -> Result<String> {
     }));
     log(&format!(
         "listening on {address}\n{}",
-        server.live.index.list()
+        server.live().index.list()
     ));
     thread::scope(|scope| {
         for _ in 0..WORKERS {
@@ -48,8 +56,21 @@ pub fn run(server: &Server, address: &str) -> Result<String> {
                 }
             });
         }
-    });
-    Ok(String::new())
+        let mut last = String::new();
+        loop {
+            thread::sleep(REFRESH);
+            let news = panic::catch_unwind(AssertUnwindSafe(|| server.refresh()));
+            let news = match news {
+                Ok(Ok(news)) => news,
+                Ok(Err(e)) => format!("the new data is not used: {e}"),
+                Err(_) => "the new data is not used".into(),
+            };
+            if !news.is_empty() && news != last {
+                log(&news);
+            }
+            last = news;
+        }
+    })
 }
 
 #[expect(
@@ -66,14 +87,44 @@ fn now() -> u64 {
 }
 
 impl Server {
-    pub fn new(data: &Path, releases: usize) -> Result<Self> {
-        let live = Live::load(data, releases)?;
+    pub fn new(data: PathBuf, releases: usize, upstream: Option<PathBuf>) -> Result<Self> {
+        let live = Live::load(&data, releases, None)?;
         Ok(Self {
-            live: Arc::new(live),
+            data,
+            releases,
+            upstream,
+            live: RwLock::new(Arc::new(live)),
             started_at: now(),
             tools_hash: sha256(tools::list().to_string().as_bytes()),
             calls: tools::TOOLS.iter().map(|_| AtomicU64::new(0)).collect(),
         })
+    }
+
+    fn live(&self) -> Arc<Live> {
+        Arc::clone(&self.live.read().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Takes over the graphs in the data directory if all of them can be read, and returns the
+    /// new list if there is something new.
+    fn refresh(&self) -> Result<String, DataError> {
+        let old = self.live();
+        let new = Live::load(&self.data, self.releases, Some(&old))?;
+        if new.index == old.index {
+            return Ok(String::new());
+        }
+        let list = new.index.list();
+        *self.live.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(new);
+        Ok(list)
+    }
+
+    /// Whether the graph of `master` is too old to answer for it.
+    fn stale(&self, live: &Live) -> bool {
+        let master = &live.index.master;
+        now().saturating_sub(master.indexed_at) > WEEK
+            && self.upstream.as_ref().is_some_and(|file| {
+                let newest = fs::read_to_string(file).unwrap_or_default();
+                hex(newest.trim(), 40) && newest.trim() != master.graph.commit
+            })
     }
 
     fn serve_one(&self, listener: &Listener) {
@@ -114,8 +165,9 @@ impl Server {
     }
 
     fn mcp(&self, request: &Request, docs: bool) -> Response {
-        let live = Arc::clone(&self.live);
-        let response = endpoint::answer(&View { live, docs }, request);
+        let live = self.live();
+        let stale = self.stale(&live);
+        let response = endpoint::answer(&View { live, docs, stale }, request);
         if response.status == 200
             && let Ok(message) = serde_json::from_slice::<Value>(&request.body)
             && message["method"] == "tools/call"
@@ -131,7 +183,7 @@ impl Server {
 
     /// What the server says about itself.
     fn status(&self) -> Value {
-        let live = Arc::clone(&self.live);
+        let live = self.live();
         let refs = live.index.versions().map(|(name, graph)| {
             json!({
                 "name": name,
@@ -158,13 +210,13 @@ impl Server {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
 
     use anyhow::Context;
 
     use super::*;
+    use crate::data::graph_path;
     use crate::tests::Sandbox;
 
     const ASK: [&str; 2] = ["card", "PlayerInteractEvent"];
@@ -191,7 +243,7 @@ mod tests {
     }
 
     fn server(sandbox: &Sandbox) -> Result<Server> {
-        Server::new(&sandbox.path("data"), 2)
+        Server::new(sandbox.path("data"), 2, Some(sandbox.path("upstream")))
     }
 
     fn send(server: &Server, text: &str) -> Result<Response> {
@@ -339,6 +391,72 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn new_data_is_taken_over_only_when_it_is_whole() -> Result<()> {
+        let sandbox = published()?;
+        let server = server(&sandbox)?;
+        let header = || -> Result<String> {
+            let (answer, _) = call(&server, "/v1", ASK[0], &json!({ "query": ASK[1] }))?;
+            Ok(answer.chars().take(29).collect())
+        };
+        assert_eq!(server.refresh()?, "", "nothing changed");
+        let old = header()?;
+
+        let new = commit(&sandbox, "second")?;
+        assert_eq!(header()?, old);
+        assert!(server.refresh()?.starts_with(&format!("master  {new:.12}")));
+        assert_eq!(header()?, format!("pumpkin master @ {new:.12}"));
+
+        // Nothing is served from a set with one bad graph, and the old set stays.
+        let newest = commit(&sandbox, "third")?;
+        let file = graph_path(&sandbox.path("data"), &newest);
+        let whole = fs::read(&file)?;
+        fs::write(&file, &whole[..whole.len() / 2])?;
+        assert!(server.refresh().is_err());
+        assert_eq!(header()?, format!("pumpkin master @ {new:.12}"));
+        fs::write(&file, &whole)?;
+        server.refresh()?;
+        assert_eq!(header()?, format!("pumpkin master @ {newest:.12}"));
+
+        fs::remove_file(sandbox.path("data/index.json"))?;
+        assert!(server.refresh().is_err());
+        assert_eq!(header()?, format!("pumpkin master @ {newest:.12}"));
+        Ok(())
+    }
+
+    #[test]
+    fn an_old_master_is_refused_once_pumpkin_has_moved_on() -> Result<()> {
+        let sandbox = published()?;
+        let ask = |age: u64, upstream: Option<&str>, version: &str| -> Result<(String, bool)> {
+            let file = sandbox.path("data/index.json");
+            let mut index: Value = serde_json::from_str(&fs::read_to_string(&file)?)?;
+            index["master"]["indexed_at"] = (now() - age).into();
+            fs::write(&file, index.to_string())?;
+            let _ = fs::remove_file(sandbox.path("upstream"));
+            if let Some(commit) = upstream {
+                fs::write(sandbox.path("upstream"), format!("{commit}\n"))?;
+            }
+            let arguments = json!({ "query": ASK[1], "ref": version });
+            call(&server(&sandbox)?, "/v1", ASK[0], &arguments)
+        };
+        let commit = sandbox.git(&["rev-parse", "HEAD"])?;
+        let newer = "1".repeat(40);
+        for (age, upstream) in [
+            (WEEK - 60, Some(newer.as_str())),
+            (WEEK + 60, Some(&commit)),
+            (WEEK + 60, Some("")),
+            (WEEK + 60, None),
+        ] {
+            assert!(!ask(age, upstream, "master")?.1, "{age} {upstream:?}");
+        }
+        let (text, failed) = ask(WEEK + 60, Some(&newer), "master")?;
+        assert!(failed && text.starts_with("`master` is stale: "), "{text}");
+        for version in ["1.2.0", &commit[..12]] {
+            assert!(!ask(WEEK + 60, Some(&newer), version)?.1);
+        }
+        Ok(())
+    }
+
     fn talk(mut socket: impl Read + Write, text: &str) -> Result<String> {
         socket.write_all(text.as_bytes())?;
         let mut answer = String::new();
@@ -368,6 +486,36 @@ mod tests {
             "x".repeat(9000)
         );
         assert!(ask(&large)?.starts_with("HTTP/1.1 413 "));
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_unix_socket_is_opened_again_after_a_crash() -> Result<()> {
+        use std::os::unix::net::UnixStream;
+
+        let sandbox = published()?;
+        let server = server(&sandbox)?;
+        let path = sandbox.path("socket");
+        let address = format!("unix:{}", path.display());
+        // Nobody removes the file when the first one goes away.
+        drop(Listener::open(&address)?);
+        // On macOS a git that another test starts can keep it open for a moment.
+        while UnixStream::connect(&path).is_ok() {
+            thread::sleep(Duration::from_millis(5));
+        }
+        let listener = Listener::open(&address)?;
+        assert!(Listener::open(&address).is_err(), "it is in use");
+        let answer = thread::scope(|scope| {
+            // The first connection is the question whether somebody listens.
+            scope.spawn(|| [(); 2].map(|()| server.serve_one(&listener)));
+            talk(UnixStream::connect(&path)?, "GET /healthz HTTP/1.1\r\n\r\n")
+        })?;
+        assert!(answer.ends_with("ok\n"), "{answer}");
+        fs::write(sandbox.path("file"), "")?;
+        let taken = format!("unix:{}", sandbox.path("file").display());
+        assert!(Listener::open(&taken).is_err());
+        assert!(sandbox.path("file").exists());
         Ok(())
     }
 }

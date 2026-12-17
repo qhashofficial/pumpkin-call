@@ -16,7 +16,7 @@ pub const MASTER: &str = "master";
 
 const INDEX: &str = "index.json";
 
-#[derive(Serialize, Deserialize)]
+#[derive(PartialEq, Eq, Serialize, Deserialize)]
 pub struct Index {
     pub schema: String,
     /// The pumpkin-codegraph that wrote the directory.
@@ -28,14 +28,14 @@ pub struct Index {
     pub log: Vec<LogEntry>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tool {
     pub version: String,
     /// The commit it was built from, if the build was told.
     pub commit: Option<String>,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Master {
     #[serde(flatten)]
     pub graph: GraphFile,
@@ -46,14 +46,14 @@ pub struct Master {
     pub warnings: usize,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(PartialEq, Eq, Serialize, Deserialize)]
 pub struct Release {
     pub tag: String,
     #[serde(flatten)]
     pub graph: GraphFile,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogEntry {
     pub commit: String,
     pub date: String,
@@ -63,7 +63,7 @@ pub struct LogEntry {
 }
 
 /// One file under `graphs/`.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GraphFile {
     pub commit: String,
     pub commit_date: String,

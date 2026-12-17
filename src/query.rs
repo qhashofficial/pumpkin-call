@@ -7,7 +7,7 @@ use std::sync::Arc;
 use anyhow::{Result, bail};
 use serde_json::Value;
 
-use crate::diff;
+use crate::diff::{self, Section};
 use crate::extract::{platform_summary, platforms, short};
 use crate::graph::{Edge, Graph, Node, s};
 use crate::sanitize::{TEXT, cut};
@@ -22,6 +22,10 @@ pub trait Graphs {
     fn open(&self, spec: &str) -> Result<Arc<Graph>>;
     /// Whether answers have the comments and descriptions of Pumpkin's authors.
     fn docs(&self) -> bool;
+    /// What changed from `a` to `b`.
+    fn diff(&self, a: &Graph, b: &Graph) -> Arc<Vec<Section>> {
+        Arc::new(diff::diff(a, b, self.docs()))
+    }
 }
 
 /// Answers a call of the tool `name` with arguments its table entry allows. The answer starts
@@ -40,7 +44,7 @@ pub fn run(graphs: &dyn Graphs, name: &str, args: &HashMap<String, String>) -> R
             bail!("`{page}` is not a page number");
         };
         let section = args.get("section").map(String::as_str);
-        let changes = diff::answer(&a, &b, &diff::diff(&a, &b, docs), section, page)?;
+        let changes = diff::answer(&a, &b, &graphs.diff(&a, &b), section, page)?;
         let body = format!("from {}to   {}{changes}", header(from, &a), header(to, &b));
         return Ok(limited(&body, &(warnings(&a) + &warnings(&b))));
     }
