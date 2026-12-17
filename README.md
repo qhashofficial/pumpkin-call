@@ -47,6 +47,7 @@ pumpkin-codegraph diff 0.2.2+26.3-26.60 0.3.0+26.4-26.70 --section events
 - Claude Code: `claude mcp add pumpkin-codegraph -- pumpkin-codegraph mcp`
 - Codex: `codex mcp add pumpkin-codegraph -- pumpkin-codegraph mcp`
 - Other clients: command `pumpkin-codegraph`, argument `mcp`
+- Over HTTP: `pumpkin-codegraph serve`, then `http://127.0.0.1:8787/v1`. [deploy/](deploy/README.md) runs it as a public server.
 
 ## Limits
 

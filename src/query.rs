@@ -428,7 +428,7 @@ fn relations(g: &Graph, query: &str, incoming: bool) -> String {
         }
     }
     if n.kind == "fn" {
-        out.push_str("(plain function calls are not in the graph)\n");
+        out.push_str("(plain function calls are not in the graph, search the source for them)\n");
     }
     out + &others(&found, query)
 }

@@ -66,13 +66,13 @@ pub static TOOLS: [Tool; 12] = [
     Tool {
         name: "callers",
         title: "Show what points at a symbol",
-        description: "What points at a symbol: fire sites of an event, readers of a config key, packets a handler serves, WIT functions a host method implements.",
+        description: "What points at a symbol: fire sites of an event, readers of a config key, packets a handler serves, WIT functions a host method implements. Plain function calls are not included, so search the source for those.",
         args: ASK,
     },
     Tool {
         name: "callees",
         title: "Show what a symbol points at",
-        description: "What a symbol points at: a packet's handler, the events a function fires, a command's executors.",
+        description: "What a symbol points at: a packet's handler, the events a function fires, a command's executors. Plain function calls are not included.",
         args: ASK,
     },
     Tool {
@@ -241,7 +241,7 @@ mod tests {
     fn the_list_of_tools_is_the_known_one() -> Result<()> {
         assert_eq!(
             sha256(&serde_json::to_vec(&list())?),
-            "c4ff8dc905bb852155a3a7982bc9bb341b740fe2151325890d8d859d77ebf1d7"
+            "d4103e393dc4b195046857cd3ca8664e385d293b7d48e4425f9fea002b4eb193"
         );
         Ok(())
     }
