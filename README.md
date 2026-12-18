@@ -1,14 +1,39 @@
 # pumpkin-codegraph
 
-Unofficial code map of [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin), the Minecraft server in Rust. Runs on your machine, as a command or an MCP server.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/way-dark.svg">
+  <img src="docs/images/way-light.svg" alt="Pumpkin, build, checks, map, server, agents">
+</picture>
 
-It answers with files and lines:
+Unofficial code map of [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin), the Minecraft server in Rust, for your coding agent. It answers with files and lines:
 
 - where an event fires
 - which function handles a packet
 - what implements a plugin API function
 - who reads a config key
 - what changed between two releases
+
+## Connect
+
+No account, nothing to install. In Claude Code:
+
+```
+claude mcp add --transport http pumpkin-codegraph https://pumpkin-codegraph.duckdns.org/v1
+```
+
+- Codex: `codex mcp add pumpkin-codegraph --url https://pumpkin-codegraph.duckdns.org/v1`
+- Other clients: `https://pumpkin-codegraph.duckdns.org/v1` over HTTP
+
+It knows `master` and every release, and stores no questions and no IP addresses.
+
+## Run it on your machine
+
+Needs git and Rust 1.99.
+
+```
+cargo install --locked --git https://github.com/qhashofficial/pumpkin-codegraph
+pumpkin-codegraph fetch
+```
 
 ```
 $ pumpkin-codegraph fires PlayerInteractEvent
@@ -18,38 +43,12 @@ event PlayerInteractEvent (cancellable)  crates/pumpkin-core/src/plugin/api/even
     ...
 ```
 
-## Install
-
-Needs git and Rust 1.99.
-
-```
-git clone https://github.com/qhashofficial/pumpkin-codegraph
-cd pumpkin-codegraph
-cargo install --locked --path .
-```
-
-## Use
-
-```
-pumpkin-codegraph fetch
-pumpkin-codegraph packet use_item
-pumpkin-codegraph config view_distance
-pumpkin-codegraph diff 0.2.2+26.3-26.60 0.3.0+26.4-26.70 --section events
-```
-
-- `fetch` downloads the maps of `master` and every release from the `data` branch.
+- MCP: `claude mcp add pumpkin-codegraph -- pumpkin-codegraph mcp`, or `codex mcp add` with the same arguments
+- Your own server: [deploy/](deploy/README.md)
 - In a Pumpkin checkout it reads your working tree, uncommitted changes included.
-- `--ref` picks a release, a branch or a commit.
-- `--help` lists all commands.
+- `--ref` picks a release, a branch or a commit, and `--help` lists all commands.
 
-## MCP
-
-- Claude Code: `claude mcp add pumpkin-codegraph -- pumpkin-codegraph mcp`
-- Codex: `codex mcp add pumpkin-codegraph -- pumpkin-codegraph mcp`
-- Other clients: command `pumpkin-codegraph`, argument `mcp`
-- Over HTTP: `pumpkin-codegraph serve`, then `http://127.0.0.1:8787/v1`. [deploy/](deploy/README.md) runs it as a public server.
-
-## Limits
+## What it can't do
 
 - It parses the source and doesn't compile it, so most macro output is missing.
 - It doesn't list the callers of any function, only the wiring: packets, events, config, commands, plugin API.
