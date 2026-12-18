@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Docs of pumpkin-codegraph</title>
+<meta name="description" content="Connect your coding agent to pumpkin-codegraph, look up the tools and check the map yourself.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../site.css">
+<script type="module" src="../page.js"></script>
+</head>
+<body>
+<header>
+  <p><a class="name" href="../">pumpkin-codegraph</a> unofficial</p>
+  <nav aria-label="Site">
+    <a href="../">Home</a>
+    <a href="../status/">Status</a>
+    <a href="./" aria-current="page">Docs</a>
+    <a href="https://github.com/qhashofficial/pumpkin-codegraph">GitHub</a>
+  </nav>
+</header>
+
+<main class="docs">
+  <h1>Docs</h1>
+  <nav aria-label="On this page">
+    <a href="#connect" data-if="endpoint">Connect your agent</a>
+    <a href="#install">Run it on your machine</a>
+    <a href="#versions">Pick a version</a>
+    <a href="#tools">Tools</a>
+    <a href="#limits">What it can't do</a>
+    <a href="#safety">Safety</a>
+  </nav>
+
+  <div>
+    <section id="connect" data-if="endpoint">
+      <h2>Connect your agent</h2>
+      <p>One address, no account, nothing to install. <a href="../#now">Home</a> shows whether it is online.</p>
+      <noscript><p>The address is in <a href="../config.json">config.json</a>.</p></noscript>
+      <h3>Claude Code</h3>
+      <pre><code>claude mcp add --transport http pumpkin-codegraph {endpoint}</code></pre>
+      <h3>Codex</h3>
+      <pre><code>codex mcp add pumpkin-codegraph --url {endpoint}</code></pre>
+      <h3>Cursor, VS Code and others</h3>
+      <p>Cursor reads <code>.cursor/mcp.json</code>, VS Code reads <code>.mcp.json</code>.</p>
+      <pre><code>{
+  "mcpServers": {
+    "pumpkin-codegraph": {
+      "type": "http",
+      "url": "{endpoint}"
+    }
+  }
+}</code></pre>
+      <ul>
+        <li>It answers about <code>master</code> and the newest releases. The tool <code>refs</code> lists them.</li>
+        <li>Add <code>/nodocs</code> to the address to leave out the comments from Pumpkin's code.</li>
+        <li>If its map of <code>master</code> gets a week behind Pumpkin, it refuses questions about <code>master</code>.</li>
+        <li>Each IP address has a rate limit. Above it you get HTTP 429.</li>
+      </ul>
+    </section>
+
+    <section id="install">
+      <h2>Run it on your machine</h2>
+      <p>The same answers, and your questions go nowhere. You need git and Rust. If your Rust is too old, cargo tells you which one it wants.</p>
+      <pre><code>cargo install --locked --git https://github.com/qhashofficial/pumpkin-codegraph
+pumpkin-codegraph fetch</code></pre>
+      <p><code>fetch</code> downloads the maps of <code>master</code> and of every release. Run it again to get newer ones.</p>
+      <h3>Claude Code</h3>
+      <pre><code>claude mcp add pumpkin-codegraph -- pumpkin-codegraph mcp</code></pre>
+      <h3>Codex</h3>
+      <pre><code>codex mcp add pumpkin-codegraph -- pumpkin-codegraph mcp</code></pre>
+      <h3>Cursor, VS Code and others</h3>
+      <pre><code>{
+  "mcpServers": {
+    "pumpkin-codegraph": {
+      "type": "stdio",
+      "command": "pumpkin-codegraph",
+      "args": ["mcp"]
+    }
+  }
+}</code></pre>
+    </section>
+
+    <section id="versions">
+      <h2>Pick a version</h2>
+      <ul>
+        <li><code>ref</code> picks a release. Without it you get <code>master</code>.</li>
+        <li>On your machine <code>ref</code> also takes a branch or a commit. In a Pumpkin checkout you get your working tree without it, uncommitted changes included.</li>
+      </ul>
+      <pre><code>pumpkin-codegraph fires PlayerInteractEvent --ref 0.3.0+26.4-26.70</code></pre>
+    </section>
+
+    <section id="tools">
+      <h2>Tools</h2>
+      <p>The same names work as commands and over MCP. Most take a name to look up and an optional <code>ref</code>.</p>
+      <table class="narrow">
+        <thead><tr><th scope="col">Tool</th><th scope="col">Answer</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><code>refs</code></th><td>The versions it can answer about</td></tr>
+          <tr><th scope="row"><code>search</code></th><td>Names that contain a text</td></tr>
+          <tr><th scope="row"><code>card</code></th><td>One symbol: its place, signature, comment and connections</td></tr>
+          <tr><th scope="row"><code>callers</code></th><td>What points at a symbol, such as the places that fire an event</td></tr>
+          <tr><th scope="row"><code>callees</code></th><td>What a symbol points at, such as the handler of a packet</td></tr>
+          <tr><th scope="row"><code>fires</code></th><td>Where an event fires, split into Java, Bedrock and shared code</td></tr>
+          <tr><th scope="row"><code>packet</code></th><td>A packet by name, struct or id, with its handler</td></tr>
+          <tr><th scope="row"><code>wit</code></th><td>A plugin API function or type and the code behind it</td></tr>
+          <tr><th scope="row"><code>config</code></th><td>A config key with its type, default and readers</td></tr>
+          <tr><th scope="row"><code>command</code></th><td>A built-in command with its permission and executors</td></tr>
+          <tr><th scope="row"><code>data</code></th><td>A generated data table and the code that uses it</td></tr>
+          <tr><th scope="row"><code>diff</code></th><td>Changes from one version to another: counts first, then one <code>section</code> at a time</td></tr>
+        </tbody>
+      </table>
+      <p>In an answer:</p>
+      <ul>
+        <li>The first line names the version, the commit and the hash of the map.</li>
+        <li>Lines starting with <code>///</code> quote comments from Pumpkin's code. <code>--no-docs</code> hides them.</li>
+        <li>Lines starting with <code>warning:</code> name what the map couldn't read.</li>
+      </ul>
+    </section>
+
+    <section id="limits">
+      <h2>What it can't do</h2>
+      <ul>
+        <li>It parses the source and doesn't compile it, so most macro output is missing.</li>
+        <li>It lists connections between packets, events, config, commands and the plugin API. It doesn't list the callers of any function.</li>
+        <li>It shows what is connected. For the reason, read the code it names and test in the game.</li>
+      </ul>
+      <p>If an answer is wrong, <a href="https://github.com/qhashofficial/pumpkin-codegraph/issues">open an issue</a>.</p>
+    </section>
+
+    <section id="safety">
+      <h2>Safety</h2>
+      <h3>What the server sees</h3>
+      <ul>
+        <li>The tool and the text your agent asks for. If that text has names from your private code, the server sees them too.</li>
+        <li>Your IP address, for the rate limit.</li>
+      </ul>
+      <h3>What it doesn't store</h3>
+      <ul>
+        <li>Questions and IP addresses. It only counts calls.</li>
+      </ul>
+      <h3>What this site loads</h3>
+      <ul>
+        <li>Home and Status ask GitHub and the server for fresh data while you look at them, so both see your IP address.</li>
+        <li>Your browser keeps GitHub's last answers. There are no cookies and no analytics.</li>
+      </ul>
+      <h3>What you can check</h3>
+      <ul>
+        <li>The map matches Pumpkin's code. Build it in a Pumpkin checkout and compare the hash with the one under <a href="../status/">Status</a>:
+          <pre><code>pumpkin-codegraph index --commit 0.3.0+26.4-26.70</code></pre></li>
+        <li>The server answers like the tool on your machine. Ask both the same question about the same version. The text is identical.</li>
+        <li>The project can't write to Pumpkin's repository. <a href="https://github.com/qhashofficial/pumpkin-codegraph/blob/main/.github/workflows/index.yml">The job that builds the maps</a> has only GitHub's built-in token, which works in this repository.</li>
+      </ul>
+      <h3>What you can't check</h3>
+      <ul>
+        <li>That the server runs the published program and stores nothing.</li>
+        <li>That it gives you the same answers as everyone else.</li>
+        <li>That no comment in Pumpkin's code reads like an order to your agent. The map quotes comments as they are.</li>
+      </ul>
+      <p>To avoid the first two, <a href="#install">run it on your machine</a>. The only thing it contacts is GitHub, when you call <code>fetch</code>.</p>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <p>Not affiliated with Pumpkin, Mojang or Microsoft. Code and maps are GPL-3.0-only.</p>
+  <p><a href="https://github.com/qhashofficial/pumpkin-codegraph/issues">Report a problem</a> <a href="https://github.com/qhashofficial/pumpkin-codegraph/security">Report a vulnerability</a> <a href="./#safety">What this site loads</a></p>
+</footer>
+</body>
+</html>
