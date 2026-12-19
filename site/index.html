@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' https://raw.githubusercontent.com https://api.github.com https://pumpkin-codegraph.duckdns.org; base-uri 'none'; form-action 'none'">
+<title>pumpkin-codegraph: a code map of Pumpkin</title>
+<meta name="description" content="Unofficial code map of the Pumpkin Minecraft server for coding agents. It answers with files and lines. One address, no account.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script type="module" src="home.js"></script>
+</head>
+<body>
+<header>
+  <p><a class="name" href="./">pumpkin-codegraph</a> unofficial</p>
+  <nav aria-label="Site">
+    <a href="./" aria-current="page">Home</a>
+    <a href="status/">Status</a>
+    <a href="docs/">Docs</a>
+    <a href="https://github.com/qhashofficial/pumpkin-codegraph">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <h1>A code map of Pumpkin for your coding agent</h1>
+  <p class="lead">Ask where an event fires, which function handles a packet or who reads a config key. The answer names the file and the line.</p>
+
+  <section id="connect" data-if="endpoint">
+    <h2>Connect with one address</h2>
+    <pre><code>claude mcp add --transport http pumpkin-codegraph {endpoint}</code></pre>
+    <noscript><p>The address is in <a href="config.json">config.json</a>.</p></noscript>
+    <p>No account, nothing to install. <a href="docs/#connect">Codex, Cursor, VS Code and others</a></p>
+    <p data-if="waiting" hidden>The server is not online yet. <a href="#local">Run it on your machine</a> until then.</p>
+  </section>
+
+  <section id="now">
+    <div aria-live="polite" data-if="live" data-node="verdict" hidden>
+      <h2 class="verdict"><svg class="mark" aria-hidden="true"><use href="drawings.svg#off"/></svg><span data-bind="verdict.title"></span></h2>
+      <p data-bind="verdict.detail"></p>
+      <p data-bind="limit"></p>
+    </div>
+    <noscript><h2>From a commit to your agent</h2></noscript>
+    <ol class="flow" aria-label="From a commit to your agent">
+    <li data-node="commit">
+      <div class="art" aria-hidden="true">
+        <svg class="drawing"><use href="drawings.svg#pumpkin"/></svg>
+        <svg class="cross"><use href="drawings.svg#bad"/></svg>
+        <svg class="vine across" viewBox="0 0 80 72"><use href="drawings.svg#across-1"/></svg>
+        <svg class="vine down"><use href="drawings.svg#down-1"/></svg>
+      </div>
+      <div class="step">
+        <h3><a href="https://github.com/Pumpkin-MC/Pumpkin/commits/master">Pumpkin</a></h3>
+        <p class="value" data-if="steps" hidden><a data-link="commit.url" data-bind="commit.value"></a></p>
+        <p data-bind="commit.note">Somebody changes <code>master</code>.</p>
+        <p class="when" data-bind="commit.when"></p>
+      </div>
+    </li>
+    <li data-node="build">
+      <div class="art" aria-hidden="true">
+        <svg class="drawing"><use href="drawings.svg#pencil"/></svg>
+        <svg class="cross"><use href="drawings.svg#bad"/></svg>
+        <svg class="vine across" viewBox="0 0 80 72"><use href="drawings.svg#across-2"/></svg>
+        <svg class="vine down"><use href="drawings.svg#down-2"/></svg>
+      </div>
+      <div class="step">
+        <h3><a href="https://github.com/qhashofficial/pumpkin-codegraph/actions/workflows/index.yml">Build</a></h3>
+        <p class="value" data-if="steps" hidden><svg class="mark" aria-hidden="true"><use href="drawings.svg#off"/></svg><a data-link="build.url" data-bind="build.value"></a></p>
+        <p data-bind="build.note">GitHub Actions reads the code and draws a new map.</p>
+        <p data-if="build.log" hidden><a data-link="build.log">Read the log</a></p>
+        <p class="when" data-bind="build.when"></p>
+      </div>
+    </li>
+    <li data-node="check">
+      <div class="art" aria-hidden="true">
+        <svg class="drawing"><use href="drawings.svg#lens"/></svg>
+        <svg class="cross"><use href="drawings.svg#bad"/></svg>
+        <svg class="vine across" viewBox="0 0 80 72"><use href="drawings.svg#across-3"/></svg>
+        <svg class="vine down"><use href="drawings.svg#down-3"/></svg>
+      </div>
+      <div class="step">
+        <h3><a href="https://github.com/qhashofficial/pumpkin-codegraph/blob/main/canaries.toml">Checks</a></h3>
+        <p class="value" data-if="steps" hidden><svg class="mark" aria-hidden="true"><use href="drawings.svg#off"/></svg><span data-bind="check.value"></span></p>
+        <p data-bind="check.note">Known facts have to be in it.</p>
+        <p data-if="check.log" hidden><a data-link="check.log">Read the log</a></p>
+        <p class="when" data-bind="check.when"></p>
+      </div>
+    </li>
+    <li data-node="map">
+      <div class="art" aria-hidden="true">
+        <svg class="drawing"><use href="drawings.svg#sheet"/></svg>
+        <svg class="cross"><use href="drawings.svg#bad"/></svg>
+        <svg class="vine across" viewBox="0 0 80 72"><use href="drawings.svg#across-4"/></svg>
+        <svg class="vine down"><use href="drawings.svg#down-4"/></svg>
+      </div>
+      <div class="step">
+        <h3><a href="https://github.com/qhashofficial/pumpkin-codegraph/blob/data/index.json">Map</a></h3>
+        <p class="value" data-if="steps" hidden><svg class="mark" aria-hidden="true"><use href="drawings.svg#off"/></svg><a data-link="map.url" data-bind="map.value"></a></p>
+        <p data-bind="map.note">It goes online with its hash.</p>
+        <p class="when" data-bind="map.when"></p>
+      </div>
+    </li>
+    <li data-node="server">
+      <div class="art" aria-hidden="true">
+        <svg class="drawing"><use href="drawings.svg#rack"/></svg>
+        <svg class="cross"><use href="drawings.svg#bad"/></svg>
+        <svg class="vine across" viewBox="0 0 80 72"><use href="drawings.svg#across-5"/></svg>
+        <svg class="vine down"><use href="drawings.svg#down-5"/></svg>
+      </div>
+      <div class="step">
+        <h3><a href="status/">Server</a></h3>
+        <p class="value" data-if="steps" hidden><svg class="mark" aria-hidden="true"><use href="drawings.svg#off"/></svg><span data-bind="server.value"></span></p>
+        <p data-bind="server.note">It loads the new map.</p>
+        <p class="when" data-bind="server.when"></p>
+      </div>
+    </li>
+    <li data-node="agents">
+      <div class="art" aria-hidden="true">
+        <svg class="drawing"><use href="drawings.svg#laptop"/></svg>
+        <svg class="cross"><use href="drawings.svg#bad"/></svg>
+      </div>
+      <div class="step">
+        <h3><a href="docs/#tools">Agents</a></h3>
+        <p class="value" data-if="steps" hidden><span data-bind="agents.value"></span></p>
+        <p data-bind="agents.note">They ask and get a file and a line.</p>
+        <p class="when" data-bind="agents.when"></p>
+      </div>
+    </li>
+    </ol>
+  </section>
+
+  <section data-if="events" hidden>
+    <h2>Last events</h2>
+    <ol class="events" data-rows="events"></ol>
+    <p><a href="status/">All checks, runs and versions</a></p>
+  </section>
+
+  <section id="local">
+    <h2>Or run it on your machine</h2>
+    <p>You need git and Rust. It sends your questions nowhere and also knows your uncommitted changes.</p>
+    <pre><code>cargo install --locked --git https://github.com/qhashofficial/pumpkin-codegraph
+pumpkin-codegraph fetch
+claude mcp add pumpkin-codegraph -- pumpkin-codegraph mcp</code></pre>
+  </section>
+
+  <section>
+    <h2>Is it safe?</h2>
+    <ul>
+      <li>This is a community project. The maintainers of <a href="https://github.com/Pumpkin-MC/Pumpkin">Pumpkin</a>, the Minecraft server in Rust, don't run or endorse it.</li>
+      <li>The server gets the name of a tool and a short text from your agent. It can't read your files.</li>
+      <li>It stores no questions and no IP addresses. You can't verify that part, so here is <a href="docs/#safety">what you can check</a>.</li>
+      <li>It parses Pumpkin's source and never runs it, and it posts nothing to Pumpkin.</li>
+    </ul>
+  </section>
+</main>
+
+<footer>
+  <p>Not affiliated with Pumpkin, Mojang or Microsoft. Code and maps are GPL-3.0-only.</p>
+  <p><a href="https://github.com/qhashofficial/pumpkin-codegraph/issues">Report a problem</a> <a href="https://github.com/qhashofficial/pumpkin-codegraph/security">Report a vulnerability</a> <a href="docs/#safety">What this site loads</a></p>
+</footer>
+</body>
+</html>
