@@ -1,6 +1,7 @@
 // What the site says about saved data: node --test scripts/*.mjs
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { ago, describe, events } from "../site/status.js";
@@ -124,5 +125,14 @@ test("a time is told in its largest unit", () => {
     [49 * HOUR, "2 days ago"],
   ]) {
     assert.equal(ago(now - seconds, now), words);
+  }
+});
+
+test("the pages may ask the server in config.json", () => {
+  const file = (path) => readFileSync(new URL(`../site/${path}`, import.meta.url), "utf8");
+  const { endpoint } = JSON.parse(file("config.json"));
+  if (!endpoint) return;
+  for (const page of ["index.html", "status/index.html"]) {
+    assert.match(file(page), new RegExp(`connect-src [^;]*${RegExp.escape?.(new URL(endpoint).origin) ?? new URL(endpoint).origin}[ ;]`));
   }
 });

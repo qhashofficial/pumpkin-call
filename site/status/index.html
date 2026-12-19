@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' https://raw.githubusercontent.com https://api.github.com https://pumpkin-codegraph.duckdns.org; base-uri 'none'; form-action 'none'">
+<title>Status of pumpkin-codegraph</title>
+<meta name="description" content="Checks of the hosted server, versions in the map and the last runs.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../site.css">
+<script type="module" src="../details.js"></script>
+</head>
+<body>
+<header>
+  <p><a class="name" href="../">pumpkin-codegraph</a> unofficial</p>
+  <nav aria-label="Site">
+    <a href="../">Home</a>
+    <a href="./" aria-current="page">Status</a>
+    <a href="../docs/">Docs</a>
+    <a href="https://github.com/qhashofficial/pumpkin-codegraph">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <div aria-live="polite" data-node="verdict">
+    <h1 class="verdict"><svg class="mark" aria-hidden="true" data-if="live" hidden><use href="../drawings.svg#off"/></svg><span data-bind="verdict.title">Status</span></h1>
+    <p class="lead" data-bind="verdict.detail"></p>
+    <p data-bind="limit"></p>
+  </div>
+  <p data-if="live" hidden><span data-bind="checked"></span> <a href="../#now">Home</a> shows the way of the newest commit.</p>
+
+  <noscript>
+    <p>This page needs JavaScript to read its data. The same data as files:</p>
+    <ul>
+      <li><a href="https://raw.githubusercontent.com/qhashofficial/pumpkin-codegraph/data/index.json">index.json</a> has the commits and hashes of the maps.</li>
+      <li><a href="https://raw.githubusercontent.com/qhashofficial/pumpkin-codegraph/status/status.json">status.json</a> has the last checks.</li>
+      <li><a href="https://github.com/qhashofficial/pumpkin-codegraph/actions">GitHub Actions</a> has the log of every run.</li>
+    </ul>
+  </noscript>
+
+  <section data-if="details" hidden>
+    <h2>Last 30 days</h2>
+    <ol class="days" data-rows="days"></ol>
+    <p>Checks passed: <span data-bind="details.days"></span></p>
+  </section>
+
+  <section data-if="details" hidden>
+    <h2>Last check of the server</h2>
+    <dl class="facts">
+      <div><dt>Address</dt><dd><code data-bind="details.url"></code></dd></div>
+      <div><dt>Response time</dt><dd data-bind="details.latency"></dd></div>
+      <div><dt>Tools</dt><dd><span data-bind="details.tools"></span><br><code class="muted" data-bind="details.hash"></code></dd></div>
+      <div><dt>Answers</dt><dd data-bind="details.answers"></dd></div>
+      <div><dt>Server says</dt><dd><span data-bind="details.server"></span><br><span class="muted">The checks can't confirm this line.</span></dd></div>
+    </dl>
+  </section>
+
+  <section data-if="versions" hidden>
+    <h2>Versions in the map</h2>
+    <table>
+      <thead><tr><th scope="col">Version</th><th scope="col">Commit</th><th scope="col">Date</th><th scope="col" class="wide">SHA-256 of the map</th></tr></thead>
+      <tbody data-rows="versions"></tbody>
+    </table>
+    <p>Source: <a href="https://github.com/qhashofficial/pumpkin-codegraph/blob/data/index.json">index.json</a></p>
+  </section>
+
+  <section data-if="runs" hidden>
+    <h2>Last runs</h2>
+    <table class="narrow">
+      <thead><tr><th scope="col">Run</th><th scope="col">Result</th><th scope="col">Your time</th></tr></thead>
+      <tbody data-rows="runs"></tbody>
+    </table>
+    <p><a href="https://github.com/qhashofficial/pumpkin-codegraph/actions">All runs</a></p>
+  </section>
+</main>
+
+<footer>
+  <p>Not affiliated with Pumpkin, Mojang or Microsoft. Code and maps are GPL-3.0-only.</p>
+  <p><a href="https://github.com/qhashofficial/pumpkin-codegraph/issues">Report a problem</a> <a href="https://github.com/qhashofficial/pumpkin-codegraph/security">Report a vulnerability</a> <a href="../docs/#safety">What this site loads</a></p>
+</footer>
+</body>
+</html>
