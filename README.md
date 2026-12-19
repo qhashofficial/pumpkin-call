@@ -26,6 +26,8 @@ claude mcp add --transport http pumpkin-codegraph https://pumpkin-codegraph.duck
 
 It knows `master` and every release, and stores no questions and no IP addresses.
 
+[Status](https://qhashofficial.github.io/pumpkin-codegraph/status/) and [docs](https://qhashofficial.github.io/pumpkin-codegraph/docs/), live:
+
 ## Run it on your machine
 
 Needs git and Rust 1.99.

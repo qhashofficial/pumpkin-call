@@ -21,6 +21,12 @@
 | `canaries.toml` | facts about Pumpkin that have to hold before a graph is published |
 | `deploy/` | systemd units, the download of new graphs, the nginx site and how to install them |
 | `scripts/verify.sh` | compares the answers of a server with those of the local program |
+| `site/` | the website, published as it is |
+| `site/feeds.js`, `site/status.js` | what the site asks for and how often, and what it says about the answers |
+| `site/live.js`, `site/home.js`, `site/details.js` | what Home and Status show of that |
+| `site/drawings.svg` | every drawing and sign on the site |
+| `site/config.json` | the address of the hosted endpoint, for the site and for the probe |
+| `scripts/probe.sh` | the checks behind the status page |
 
 ## Before a commit
 
@@ -29,6 +35,7 @@ cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo deny --locked check
+node --test scripts/*.mjs
 ```
 
 Write the test first and watch it fail. Then try the change on a real clone of Pumpkin and add the result to `docs/test-results.md`.
@@ -45,6 +52,14 @@ After a change to `src/serve.rs`, `src/endpoint.rs` or a tool, start `pumpkin-co
 - Run no code from Pumpkin. Never write to its repository: no issues, comments or pull requests.
 - Give each file one job and keep it under 800 lines.
 - Name commits `type(scope): short lowercase description` and add one sentence on what changed.
+
+## Site and status
+
+`.github/workflows/pages.yml` publishes `site/` after a push to `main`. The pages have no build step. They ask four sources and no other host: `index.json` on the `data` branch, `status.json` on the `status` branch, GitHub's API and the server. A new address goes into `site/config.json` and into the `connect-src` of Home and Status.
+
+GitHub's API answers 60 requests an hour for each visitor, so a page asks it for commits and runs every five minutes, and every minute only while a build runs. Nothing is asked for in a hidden tab. Every value says when it was seen.
+
+`.github/workflows/probe.yml` runs `scripts/probe.sh` every 15 minutes and replaces the `status` branch. A failed check makes the run fail after the status is published. Until the endpoint passes for the first time, the site calls it "not online yet" and its checks don't make a run fail.
 
 ## Publishing graphs
 

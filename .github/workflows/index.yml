@@ -93,13 +93,14 @@ jobs:
           ref: ${{ needs.check.outputs.previous }}
           path: data
           persist-credentials: false
+      - name: Get the source of Pumpkin
+        run: git clone --quiet --branch master "$PUMPKIN" "$RUNNER_TEMP/pumpkin"
       - name: Update it
         id: update
         env:
           ACCEPT_LOSS: ${{ inputs.accept-loss && 'yes' || '' }}
         run: |
           mkdir -p data
-          git clone --quiet --branch master "$PUMPKIN" "$RUNNER_TEMP/pumpkin"
           cd "$RUNNER_TEMP/pumpkin"
           "$GITHUB_WORKSPACE/target/release/pumpkin-codegraph" update "$GITHUB_WORKSPACE/data" ${ACCEPT_LOSS:+--accept-loss}
           cd "$GITHUB_WORKSPACE/data"
@@ -132,7 +133,6 @@ jobs:
         with:
           name: data
           path: data
-      # Not pinned to a commit yet, which has to happen before the repository is public.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |

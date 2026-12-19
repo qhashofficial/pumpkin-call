@@ -1,0 +1,108 @@
+name: Probe
+
+# Looks from outside whether the index keeps up with Pumpkin and whether the hosted endpoint
+# offers what was published. The `status` branch has the result, and the site shows it.
+
+on:
+  schedule:
+    - cron: "12,27,42,57 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PUMPKIN: https://github.com/Pumpkin-MC/Pumpkin
+
+jobs:
+  check:
+    name: Check the index and the endpoint
+    # A private repository pays for its minutes, so there only a manual run does something.
+    # The event of a schedule may come without the repository, so the run is asked as well.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.repository_visibility == 'public' || github.event.repository.visibility == 'public'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the published index, the last status and the last runs
+        run: |
+          mkdir probe
+          file() {
+            gh api --header "Accept: application/vnd.github.raw+json" "repos/$GH_REPO/contents/$1?ref=$2"
+          }
+          file index.json data > probe/index.json
+          repository="https://x-access-token:$GH_TOKEN@github.com/$GH_REPO.git"
+          if [ -n "$(git ls-remote "$repository" refs/heads/status)" ]; then
+            file status.json status > probe/previous.json
+          fi
+          gh api "repos/$GH_REPO/actions/runs?status=completed&per_page=100" --jq '[
+            .workflow_runs[] | select(.path | test("/(index|probe)\\.yml"))
+            | { workflow: .name, number: .run_number, id, conclusion, started_at: .run_started_at }
+          ][:20]' > probe/runs.json
+          newest=$(git ls-remote --exit-code "$PUMPKIN" refs/heads/master | cut -f1)
+          endpoint=$(jq -r '.endpoint // empty' site/config.json)
+          printf '%s\n' "newest=$newest" "endpoint=$endpoint" >> "$GITHUB_ENV"
+      - name: Get the version that the server says it runs
+        if: env.endpoint != ''
+        run: |
+          version=$(curl --fail --silent --show-error --max-time 10 "${endpoint%/v1}/status.json" | jq -r .version) || exit 0
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 0
+          name=pumpkin-codegraph-x86_64-unknown-linux-gnu
+          # Without it the probe reports a version that nobody published.
+          gh release download "$version" --pattern "$name.tar.gz" || exit 0
+          gh attestation verify "$name.tar.gz" --repo "$GH_REPO"
+          tar -xzf "$name.tar.gz"
+          echo "$PWD/$name" >> "$GITHUB_PATH"
+      - name: Check
+        run: scripts/probe.sh probe "$newest" "$endpoint"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # A failed check is a result too.
+        if: ${{ !cancelled() }}
+        with:
+          name: status
+          path: probe/status.json
+          if-no-files-found: error
+          retention-days: 1
+
+  # Only this job can write, and it runs no code from any repository.
+  publish:
+    name: Publish the status
+    needs: check
+    if: ${{ !cancelled() && needs.check.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: status
+      # One commit that replaces the last one. The file has the history it needs.
+      - name: Replace the status branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --quiet --initial-branch=status
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add status.json
+          git commit --quiet --message "status: update the last check"
+          git push --quiet --force "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" status
