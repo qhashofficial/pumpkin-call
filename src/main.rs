@@ -1,5 +1,7 @@
 //! Answers questions about how the Pumpkin Minecraft server is wired.
 
+#[expect(dead_code, reason = "no command reads MIR yet")]
+mod calls;
 mod data;
 mod defs;
 mod diff;
