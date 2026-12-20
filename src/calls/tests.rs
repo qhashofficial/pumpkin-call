@@ -1,5 +1,7 @@
 //! The map of a small core.
 
+mod small;
+
 use anyhow::{Context, Result};
 
 use super::mir;
@@ -137,16 +139,5 @@ fn a_function_has_its_calls_with_their_lines() -> Result<()> {
             "8 std::mem::drop::<std::sync::MutexGuard<'_, Items>> {\"std::sync::MutexGuard<'_, Items>\"}",
         ]
     );
-    Ok(())
-}
-
-#[test]
-fn a_part_of_a_file_is_refused() -> Result<()> {
-    let whole = MIR.trim_end();
-    assert!(mir::read(whole.as_bytes()).is_ok());
-    let cut = whole.rsplit_once('\n').context("lines")?.0;
-    let error = mir::read(cut.as_bytes()).err().context("an error")?;
-    let says = "the MIR ends inside of a function, so a part of it is missing";
-    assert_eq!(error.to_string(), says);
     Ok(())
 }
