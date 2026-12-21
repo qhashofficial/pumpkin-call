@@ -7,6 +7,7 @@ use std::sync::Arc;
 use anyhow::{Result, bail};
 use serde_json::Value;
 
+use crate::calls::{self, CallMap};
 use crate::diff::{self, Section};
 use crate::extract::{platform_summary, platforms, short};
 use crate::graph::{Edge, Graph, Node, s};
@@ -20,6 +21,8 @@ pub trait Graphs {
     fn default_ref(&self) -> &'static str;
     /// The graph a ref names.
     fn open(&self, spec: &str) -> Result<Arc<Graph>>;
+    /// The call map of the version a ref names.
+    fn calls(&self, spec: &str) -> Result<Arc<CallMap>>;
     /// Whether answers have the comments and descriptions of Pumpkin's authors.
     fn docs(&self) -> bool;
     /// What changed from `a` to `b`.
@@ -51,6 +54,10 @@ pub fn run(graphs: &dyn Graphs, name: &str, args: &HashMap<String, String>) -> R
     let q = arg("query");
     let spec = args.get("ref").map(String::as_str);
     let spec = spec.unwrap_or_else(|| graphs.default_ref());
+    if name == "calls" {
+        let answer = calls::answer(&*graphs.calls(spec)?, spec, args, docs)?;
+        return Ok(limited(&answer, ""));
+    }
     let g = graphs.open(spec)?;
     let answer = match name {
         "card" => cards(&g, q, &[], docs),
@@ -428,7 +435,7 @@ fn relations(g: &Graph, query: &str, incoming: bool) -> String {
         }
     }
     if n.kind == "fn" {
-        out.push_str("(plain function calls are not in the graph, search the source for them)\n");
+        out.push_str("(plain function calls are not here, ask `calls` for them)\n");
     }
     out + &others(&found, query)
 }

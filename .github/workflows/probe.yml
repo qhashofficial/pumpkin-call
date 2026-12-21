@@ -48,7 +48,8 @@ jobs:
           file() {
             gh api --header "Accept: application/vnd.github.raw+json" "repos/$GH_REPO/contents/$1?ref=$2"
           }
-          file index.json data > probe/index.json
+          published=$(gh api "repos/$GH_REPO/commits/data" --jq '.commit.committer.date | fromdate')
+          file index.json data | jq --argjson at "$published" '. + { published_at: $at }' > probe/index.json
           repository="https://x-access-token:$GH_TOKEN@github.com/$GH_REPO.git"
           if [ -n "$(git ls-remote "$repository" refs/heads/status)" ]; then
             file status.json status > probe/previous.json

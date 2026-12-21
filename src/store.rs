@@ -7,6 +7,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::{fs, iter};
 
+use crate::calls::CallMap;
 use crate::data::{DataError, Index, MASTER, hex};
 use crate::graph::Graph;
 use crate::query::Graphs;
@@ -189,6 +190,19 @@ impl Graphs for Store {
 
     fn open(&self, spec: &str) -> Result<Arc<Graph>> {
         self.find(spec).map(Arc::new)
+    }
+
+    /// Nothing is compiled here, so only published versions have one. For the working tree it is
+    /// the one of `master`, and the answer says whether that is the same code.
+    fn calls(&self, spec: &str) -> Result<Arc<CallMap>> {
+        let spec = if spec == LOCAL { MASTER } else { spec };
+        let index = self.published()?.ok_or_else(|| self.nothing())?;
+        let Some(file) = index.find(spec) else {
+            let known: Vec<String> = index.versions().map(|(name, _)| name.to_string()).collect();
+            return Err(unknown(spec, &known));
+        };
+        let map = file.open_calls(&self.data)?;
+        map.map(Arc::new).ok_or_else(|| index.no_calls(spec))
     }
 
     fn docs(&self) -> bool {

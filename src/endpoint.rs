@@ -76,7 +76,11 @@ pub fn answer(graphs: &dyn Graphs, request: &Request) -> Response {
     let reply = match method {
         "server/discover" => Some(ok(
             id,
-            &json!({ "supportedVersions": supported(), "capabilities": { "tools": {} } }),
+            &json!({
+                "supportedVersions": supported(),
+                "capabilities": { "tools": {} },
+                "instructions": mcp::INSTRUCTIONS,
+            }),
         )),
         "tools/list" | "tools/call" => mcp::handle(graphs, &message),
         _ => None,
@@ -210,6 +214,7 @@ mod tests {
                 "resultType": "complete",
                 "supportedVersions": ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"],
                 "capabilities": { "tools": {} },
+                "instructions": mcp::INSTRUCTIONS,
                 "ttlMs": 3_600_000,
                 "cacheScope": "public",
                 "_meta": server,

@@ -5,8 +5,8 @@ mod small;
 use std::fs;
 
 use anyhow::{Context, Result};
+use serde_json::{Value, json};
 
-use super::mir;
 use crate::data::Index;
 use crate::tests::Sandbox;
 
@@ -160,6 +160,7 @@ fn dispenser::<impl at %:8:10: 8:15>::clone(_1: &Cup) -> Cup {
 struct Core {
     sandbox: Sandbox,
     commit: String,
+    tree: String,
 }
 
 impl Core {
@@ -171,7 +172,12 @@ impl Core {
         write(FILE, SOURCE)?;
         write(&other, OTHER)?;
         let commit = sandbox.commit("feat: buckets (#2)")?;
-        let core = Self { sandbox, commit };
+        let tree = sandbox.git(&["rev-parse", "HEAD:crates/pumpkin-core"])?;
+        let core = Self {
+            sandbox,
+            commit,
+            tree,
+        };
         core.update(&core.commit)?;
         Ok(core)
     }
@@ -187,29 +193,217 @@ impl Core {
             .run("pumpkin", &["update", "../data", "--mir", &mir])
     }
 
+    fn ask(&self, args: &[&str]) -> Result<String> {
+        let args = [&["calls"], args, &["--data", "../data"]].concat();
+        self.sandbox.run("elsewhere", &args)
+    }
+
     fn index(&self) -> Result<Index> {
         Ok(Index::open(&self.sandbox.path("data"))?)
     }
 }
 
+/// The lines of an answer below its header.
+fn body(answer: &str) -> &str {
+    answer.split_once("\n\n").map_or("", |(_, body)| body)
+}
+
 #[test]
-fn a_function_has_its_calls_with_their_lines() -> Result<()> {
-    let text = MIR.replace('$', FILE);
-    let functions = mir::read(text.as_bytes())?;
-    let calls = |name: &str| -> Result<Vec<String>> {
-        let function = functions.iter().find(|f| f.name.ends_with(name));
-        let calls = function.context("a function")?.calls.iter();
-        let line = |call: &mir::Call| call.span.as_ref().map_or(0, |span| span.line);
-        let calls = calls.map(|call| format!("{} {} {:?}", line(call), call.callee, call.held));
-        Ok(calls.collect())
-    };
+fn a_function_has_its_callers_and_what_it_calls() -> Result<()> {
+    let core = Core::new()?;
+    let answer = core.ask(&["fill"])?;
+    let expected = "\
+`fill`  crates/pumpkin-core/src/bucket.rs:1-3
+
+Called from 5 places: 5 certain, 0 possible
+- crates/pumpkin-core/src/dispenser.rs:2 in `Dispenser::dispense`
+  `fn dispense(&self) { fill(self.world); }`
+- crates/pumpkin-core/src/dispenser.rs:3 in `Dispenser::tick`
+  `fn tick(&self) { let _ = vec![fill(self.world)]; }`
+- crates/pumpkin-core/src/bucket.rs:7 in `Player::use_bucket` · holds mutex of Items
+  `fill(&self.world);`
+- crates/pumpkin-core/src/bucket.rs:12 in `Water::flow`
+  `fn flow(&self) { fill(self.world); }`
+- crates/pumpkin-core/src/bucket.rs:17 in `bucket::tick` · in a task of its own
+  `fill(world);`
+
+Calls in 0 places: 0 certain, 0 possible
+
+After you edit, check your git diff against these 5 callers.
+";
+    assert_eq!(body(&answer), expected);
+
+    let answer = core.ask(&["Water::flow", "--direction", "callers", "--no-docs"])?;
+    let expected = "\
+`Water::flow`  crates/pumpkin-core/src/bucket.rs:12-12
+
+Called from 1 place: 0 certain, 1 possible
+- crates/pumpkin-core/src/bucket.rs:15 in `bucket::tick` · possible, through a trait or a type parameter
+
+After you edit, check your git diff against the possible callers that apply.
+";
+    assert_eq!(body(&answer), expected);
+
+    // Without callers, or without a list of them, there is nothing to check.
+    for args in [
+        &["bucket::tick"][..],
+        &["fill", "--direction", "callees"],
+        &["Cow::flow"],
+    ] {
+        let answer = core.ask(args)?;
+        assert!(!answer.contains("After you edit"), "{answer}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_file_shows_who_uses_it_from_outside() -> Result<()> {
+    let core = Core::new()?;
+    let answer = core.ask(&["bucket.rs"])?;
+    let expected = "\
+crates/pumpkin-core/src/bucket.rs: 4 functions
+- 1 `fill`: 5 certain, 0 possible callers; from other files: dispenser.rs:2; callers hold mutex of Items
+- 5 `Player::use_bucket`: 1 certain, 0 possible callers; from other files: dispenser.rs:6
+- 12 `Water::flow`: 0 certain, 1 possible callers
+- 14 `bucket::tick`: 0 certain, 0 possible callers
+
+After you edit, check your git diff against the callers from other files.
+";
+    assert_eq!(body(&answer), expected);
+
+    // A constant is there for the functions its closures call.
+    let answer = core.ask(&["USES"])?;
+    let expected = "\
+`USES`  crates/pumpkin-core/src/dispenser.rs:5-7
+
+Called from 0 places: 0 certain, 0 possible
+
+Calls in 1 place: 1 certain, 0 possible
+- line 6: `Player::use_bucket` crates/pumpkin-core/src/bucket.rs:5
+  `player.use_bucket()`
+";
+    assert_eq!(body(&answer), expected);
+    Ok(())
+}
+
+#[test]
+fn the_answer_says_which_code_it_is_about() -> Result<()> {
+    let core = Core::new()?;
+    let start = format!("pumpkin master @ {} · committed ", core.commit);
+    let same = "Your base has the same code in this crate.\n";
+    let zeros = "0".repeat(40);
+    let other = format!(
+        "is another commit. If `git rev-parse HEAD:crates/pumpkin-core` prints {}, the code",
+        core.tree
+    );
+    for (base, says) in [
+        (core.commit.as_str(), same),
+        (&core.commit[..7], same),
+        (&core.tree, same),
+        (&zeros, &other),
+        ("0", &other),
+    ] {
+        let answer = core.ask(&["fill", "--base", base])?;
+        assert!(answer.starts_with(&start), "{answer}");
+        assert!(answer.contains(says), "{base}: {answer}");
+        assert_eq!(answer.contains("MISMATCH"), says == other);
+    }
+    assert!(
+        core.ask(&["fill"])?
+            .contains("Your version was not compared")
+    );
+    Ok(())
+}
+
+#[test]
+fn what_the_map_does_not_have_is_said() -> Result<()> {
+    let core = Core::new()?;
+    for (query, says) in [
+        ("empty", "no compiled function `empty`. It can be new"),
+        (
+            "Cow::flow",
+            "Others with that last name: crates/pumpkin-core/src/bucket.rs:12 `Water::flow`",
+        ),
+        (
+            "crates/pumpkin-world/src/lib.rs:tick",
+            "it covers only crates/pumpkin-core, not crates/pumpkin-world",
+        ),
+        (
+            "crates/pumpkin-core/src/cow.rs",
+            "this commit has no file crates/pumpkin-core/src/cow.rs",
+        ),
+        (
+            "bucket.rs:20",
+            "there is no compiled function at crates/pumpkin-core/src/bucket.rs:20",
+        ),
+    ] {
+        let answer = core.ask(&[query])?;
+        assert!(answer.contains("\nNOT IN THE MAP: "), "{answer}");
+        assert!(answer.contains(says), "{query}: {answer}");
+        assert!(!answer.contains("certain"), "{answer}");
+    }
+    let answer = core.ask(&["Player"])?;
+    let says = "WHICH ONE: `Player` is a type or a module. Ask for one of its 1 function: `Player::use_bucket`\n";
+    assert_eq!(body(&answer), says);
+
+    // Two functions of one name are both shown.
+    let answer = core.ask(&["tick"])?;
+    for name in ["\n`bucket::tick`  ", "\n`Dispenser::tick`  "] {
+        assert!(answer.contains(name), "{answer}");
+    }
+    for query in [
+        "bucket.rs:7",
+        "bucket.rs:use_bucket",
+        "Player::use_bucket",
+        "Player::use_bucket(&self)",
+        "pub(crate) async fn use_bucket<T>(&self) -> bool {",
+        "crate::bucket::Player::use_bucket",
+    ] {
+        let answer = core.ask(&[query])?;
+        assert!(
+            body(&answer).starts_with("`Player::use_bucket`  "),
+            "{query}: {answer}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_page_past_the_end_says_so() -> Result<()> {
+    let core = Core::new()?;
+    let last = usize::MAX.to_string();
+    for page in ["2", &last] {
+        for args in [&["fill", "--direction", "callers"][..], &["bucket.rs"]] {
+            let answer = core.ask(&[args, &["--page", page]].concat())?;
+            let end = "\n- nothing on this page, the last one is page 1\n";
+            assert!(answer.ends_with(end), "{answer}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_version_without_a_map_says_so() -> Result<()> {
+    let core = Core::new()?;
+    core.sandbox.git(&["tag", "1.0.0", "HEAD~1"])?;
+    core.sandbox.run("pumpkin", &["update", "../data"])?;
+    let args = ["calls", "fill", "--data", "../data", "--ref"];
+    let error = core
+        .sandbox
+        .fail("elsewhere", &[&args[..], &["1.0.0"]].concat())?;
     assert_eq!(
-        calls("::use_bucket")?,
-        [
-            "6 std::sync::Mutex::<Items>::lock {}",
-            "7 fill {\"std::sync::MutexGuard<'_, Items>\"}",
-            "8 std::mem::drop::<std::sync::MutexGuard<'_, Items>> {\"std::sync::MutexGuard<'_, Items>\"}",
-        ]
+        error,
+        format!(
+            "`1.0.0` has no map of function calls, so search the source instead. Versions with one: master ({:.12})",
+            core.commit
+        )
+    );
+    let error = core
+        .sandbox
+        .fail("elsewhere", &[&args[..], &["0123456789"]].concat())?;
+    assert_eq!(
+        error,
+        "`0123456789` is not a version pumpkin-codegraph has here: master, 1.0.0"
     );
     Ok(())
 }
@@ -234,6 +428,7 @@ fn a_map_is_published_with_its_commit_or_not_at_all() -> Result<()> {
     );
     let index = core.index()?;
     assert_eq!(index.master.graph.commit, core.commit);
+    assert!(core.ask(&["fill"])?.contains("5 certain"));
 
     // So it does with the map of another commit.
     let old = format!("../{}.mir", core.commit);
@@ -287,5 +482,27 @@ fn a_release_at_head_has_the_same_map() -> Result<()> {
     let index = core.index()?;
     assert_eq!(index.releases[0].graph.calls, index.master.graph.calls);
     core.sandbox.run("elsewhere", &["verify-data", "../data"])?;
+    Ok(())
+}
+
+#[test]
+fn a_direction_is_one_of_two() -> Result<()> {
+    let tool = crate::tools::find("calls").context("calls")?;
+    let wrong = json!({ "query": "fill", "direction": "up" });
+    let error = tool
+        .arguments(wrong.as_object().context("an object")?)
+        .err();
+    assert_eq!(
+        error.context("refused")?.to_string(),
+        "`direction` is callers or callees"
+    );
+    let list: Value = crate::tools::list();
+    let last = list
+        .as_array()
+        .and_then(|l| l.iter().find(|t| t["name"] == "calls"));
+    assert_eq!(
+        last.context("calls")?["inputSchema"]["required"],
+        json!(["query"])
+    );
     Ok(())
 }

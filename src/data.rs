@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::{error, fmt, fs, io, iter};
 
+use anyhow::{Error, anyhow};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -172,6 +173,22 @@ impl Index {
                 let _ = writeln!(out, "{name}  {commit:.12}  {date:.10}");
                 out
             })
+    }
+
+    /// The error for a version without a call map.
+    pub fn no_calls(&self, spec: &str) -> Error {
+        let mapped = self.versions().filter(|(_, graph)| graph.calls.is_some());
+        let mapped: Vec<String> = mapped
+            .map(|(name, graph)| format!("{name} ({:.12})", graph.commit))
+            .collect();
+        let mapped = if mapped.is_empty() {
+            "none at the moment".into()
+        } else {
+            mapped.join(", ")
+        };
+        anyhow!(
+            "`{spec}` has no map of function calls, so search the source instead. Versions with one: {mapped}"
+        )
     }
 
     /// The graph with this name, or of the commit that starts with these 7 or more digits.

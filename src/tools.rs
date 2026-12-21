@@ -24,6 +24,8 @@ pub struct Arg {
 
 enum Kind {
     Text,
+    /// One of the two ends of a call.
+    Direction,
     /// The id of a section of `diff`.
     Section,
     /// A number from 1.
@@ -44,12 +46,49 @@ const REF: Arg = Arg {
 };
 const ASK: &[Arg] = &[QUERY, REF];
 
-pub static TOOLS: [Tool; 12] = [
+pub static TOOLS: [Tool; 13] = [
     Tool {
         name: "refs",
         title: "List the versions",
         description: "Versions of Pumpkin this server can answer about, with commit and date.",
         args: &[],
+    },
+    Tool {
+        name: "calls",
+        title: "Show who calls a function and what it calls",
+        description: "Ask this before you change a function of Pumpkin's core (crates/pumpkin-core). For a function: the places that call it and the functions it calls, from the compiled code, with file, line and the code there. A call is certain, or possible if it goes through a trait or a type parameter. For a file: its functions and who uses them from other files, which is where a change can break something else. The answer names the exact commit and says if your base differs or the map doesn't cover something.",
+        args: &[
+            Arg {
+                name: "query",
+                description: "A function as Type::function, file.rs:function or file.rs:line, or a file.",
+                required: true,
+                kind: Kind::Text,
+            },
+            Arg {
+                name: "base",
+                description: "The commit from `git rev-parse HEAD` in your checkout, to find out if the map is of the same code.",
+                required: false,
+                kind: Kind::Text,
+            },
+            Arg {
+                name: "direction",
+                description: "List only this one, in pages. Without it: the first of both.",
+                required: false,
+                kind: Kind::Direction,
+            },
+            Arg {
+                name: "page",
+                description: "The page, 1 without it.",
+                required: false,
+                kind: Kind::Page,
+            },
+            Arg {
+                name: "ref",
+                description: "Version to ask, as listed by refs. Without it: master.",
+                required: false,
+                kind: Kind::Text,
+            },
+        ],
     },
     Tool {
         name: "search",
@@ -66,13 +105,13 @@ pub static TOOLS: [Tool; 12] = [
     Tool {
         name: "callers",
         title: "Show what points at a symbol",
-        description: "What points at a symbol: fire sites of an event, readers of a config key, packets a handler serves, WIT functions a host method implements. Plain function calls are not included, so search the source for those.",
+        description: "What points at a symbol: fire sites of an event, readers of a config key, packets a handler serves, WIT functions a host method implements. Plain function calls are not included, `calls` has those.",
         args: ASK,
     },
     Tool {
         name: "callees",
         title: "Show what a symbol points at",
-        description: "What a symbol points at: a packet's handler, the events a function fires, a command's executors. Plain function calls are not included.",
+        description: "What a symbol points at: a packet's handler, the events a function fires, a command's executors. Plain function calls are not included, `calls` has those.",
         args: ASK,
     },
     Tool {
@@ -177,7 +216,10 @@ impl Tool {
             .iter()
             .map(|arg| {
                 let mut property = match arg.kind {
-                    Kind::Text => json!({ "type": "string", "minLength": 1, "maxLength": LONGEST }),
+                    Kind::Text => {
+                        json!({ "type": "string", "minLength": 1, "maxLength": LONGEST })
+                    }
+                    Kind::Direction => json!({ "type": "string", "enum": ["callers", "callees"] }),
                     Kind::Section => {
                         json!({ "type": "string", "enum": diff::SECTIONS.map(|(id, ..)| id) })
                     }
@@ -200,9 +242,9 @@ impl Tool {
     pub fn arguments(&self, given: &Map<String, Value>) -> Result<HashMap<String, String>> {
         let mut args = HashMap::new();
         for (name, value) in given {
-            if !self.args.iter().any(|arg| arg.name == name) {
+            let Some(arg) = self.args.iter().find(|arg| arg.name == name) else {
                 bail!("`{}` has no argument `{name:.40}`", self.name);
-            }
+            };
             let text = match value {
                 Value::Null => String::new(),
                 Value::String(text) => text.trim().to_string(),
@@ -214,6 +256,10 @@ impl Tool {
             }
             if text.chars().any(char::is_control) {
                 bail!("`{name}` has control characters");
+            }
+            if matches!(arg.kind, Kind::Direction) && !["", "callers", "callees"].contains(&&*text)
+            {
+                bail!("`{name}` is callers or callees");
             }
             if !text.is_empty() {
                 args.insert(name.clone(), text);
@@ -241,7 +287,7 @@ mod tests {
     fn the_list_of_tools_is_the_known_one() -> Result<()> {
         assert_eq!(
             sha256(&serde_json::to_vec(&list())?),
-            "d4103e393dc4b195046857cd3ca8664e385d293b7d48e4425f9fea002b4eb193"
+            "9de58fbb822bb3f2c7b6b81450ae8192314c8db434b53c5995e2f6b13156c28a"
         );
         Ok(())
     }
@@ -249,7 +295,7 @@ mod tests {
     #[test]
     fn a_tool_is_described_in_full() -> Result<()> {
         let list = list();
-        assert_eq!(list.as_array().context("a list")?.len(), 12);
+        assert_eq!(list.as_array().context("a list")?.len(), 13);
         let diff = list
             .as_array()
             .and_then(|l| l.iter().find(|t| t["name"] == "diff"))
@@ -371,7 +417,8 @@ mod tests {
         let sandbox = Sandbox::new()?;
         sandbox.git(&["tag", "1.0.0"])?;
         sandbox.run("pumpkin", &["update", "../data"])?;
-        for tool in &TOOLS {
+        // `calls` needs a compiled core and has its own tests.
+        for tool in TOOLS.iter().filter(|tool| tool.name != "calls") {
             let mut line = vec![tool.name];
             for arg in tool.args.iter().filter(|a| a.required) {
                 line.push(if arg.name == "query" { "time" } else { "1.0.0" });

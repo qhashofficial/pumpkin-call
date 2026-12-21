@@ -12,6 +12,19 @@ use crate::tools;
 /// Versions of the protocol that have all this server does, newest first.
 pub const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
+/// What a client tells its model when it connects.
+pub const INSTRUCTIONS: &str = "\
+Facts from a compiled build of Pumpkin: which function of its core calls which, with file and line. \
+Finding and judging what matters is up to you. This server can't see your files.
+
+Before you edit, ask `calls` about each function or file you plan to change. \
+Give `base`, the commit from `git rev-parse HEAD`. \
+Read the code of callers, callees and whatever the answer doesn't cover. \
+Ask again only for functions you also change or may affect.
+
+After you edit, take the real `git diff`, check each changed path against those calls and run the tests for it. \
+A caller missing here can still exist.";
+
 pub fn serve(graphs: &dyn Graphs, mut input: impl BufRead, mut output: impl Write) -> Result<()> {
     let mut line = Vec::new();
     while input.read_until(b'\n', &mut line)? > 0 {
@@ -64,6 +77,7 @@ pub fn handle(graphs: &dyn Graphs, msg: &Value) -> Option<Value> {
                     "protocolVersion": known.unwrap_or(&VERSIONS[0]),
                     "capabilities": { "tools": {} },
                     "serverInfo": server_info(),
+                    "instructions": INSTRUCTIONS,
                 }),
             )
         }
@@ -181,6 +195,7 @@ mod tests {
                     "protocolVersion": answered,
                     "capabilities": { "tools": {} },
                     "serverInfo": { "name": "pumpkin-codegraph", "version": env!("CARGO_PKG_VERSION") },
+                    "instructions": INSTRUCTIONS,
                 })
             );
         }

@@ -50,7 +50,7 @@ beforeEach((t) => {
   const list = JSON.stringify({ jsonrpc: "2.0", id: 1, result: { tools } });
   script("pumpkin-codegraph", `echo '${list}'`);
   script("verify.sh", "echo '20 of 20 answers are the same'");
-  write("index.json", { master, releases: [release] });
+  write("index.json", { master, releases: [release], published_at: now - 7200 });
   write("runs.json", [{ workflow: "Index", number: 1, id: 2, conclusion: "success", started_at: "2026-01-01T00:00:00Z" }]);
 });
 
@@ -130,10 +130,24 @@ test("the server has other graphs, answers and a version nobody published", asyn
   assert.deepEqual((await probe(master.commit, address)).status.endpoint.failed, ["data", "version"]);
 });
 
-test("a new master takes a while to reach the server", async () => {
+test("the server has another call map", async () => {
+  write("index.json", { master: { ...master, calls: "4".repeat(64) }, releases: [release], published_at: now - 7200 });
+  const failed = async (map) => {
+    served[0] = { name: "master", ...master, ...map };
+    return (await probe(master.commit, address)).status.endpoint.failed;
+  };
+  assert.deepEqual(await failed({ call_map: "4".repeat(64) }), []);
+  assert.deepEqual(await failed({ call_map: "5".repeat(64) }), ["data"]);
+  assert.deepEqual(await failed({ call_map: null }), ["data"]);
+  // Version 0.0.0 does not name it.
+  assert.deepEqual(await failed({}), []);
+});
+
+test("new graphs and call maps take a while to reach the server", async () => {
   served[0].commit = newer;
+  served[1].sha256 = "3".repeat(64);
   assert.deepEqual((await probe(master.commit, address)).status.endpoint.failed, ["data"]);
-  write("index.json", { master: { ...master, indexed_at: now - 60 }, releases: [release] });
+  write("index.json", { master, releases: [release], published_at: now - 60 });
   assert.deepEqual((await probe(master.commit, address)).status.endpoint.failed, []);
 });
 

@@ -4,8 +4,9 @@
 #
 #   scripts/probe.sh DIR PUMPKIN [ENDPOINT]
 #
-# DIR       has index.json of the `data` branch, runs.json with the last runs, and previous.json,
-#           the status.json of the probe before this one, if there was one
+# DIR       has index.json of the `data` branch with the time of its commit as `published_at`,
+#           runs.json with the last runs, and previous.json, the status.json of the probe before
+#           this one, if there was one
 # PUMPKIN   is the newest commit of Pumpkin's master
 # ENDPOINT  is the address that clients use, https://…/v1
 #
@@ -64,13 +65,17 @@ reachable() {
     jq -e '.result.tools | length > 0' tools.json > /dev/null
 }
 
-# The graphs behind the endpoint are the published ones. Only a new master may take a while.
+# The graphs and call maps behind the endpoint are the published ones. New ones may take a while.
 published_graphs() {
   jq -e --slurpfile index index.json --argjson now "$now" --argjson late "$server_late" '
-    $index[0] as { $master, $releases }
-    | ([$master + { tag: "master" }] + $releases | map({ (.tag): [.commit, .sha256] }) | add) as $published
-    | [.refs[] | select($published[.name] != [.commit, .sha256]) | .name]
-    | . == [] or (. == ["master"] and $now - $master.indexed_at <= $late)
+    $index[0] as { $master, $releases, $published_at }
+    | ([$master + { tag: "master" }] + $releases | map({ (.tag): . }) | add) as $published
+    | [.refs[] | . as $ref | $published[.name]
+      | select([.commit, .sha256] != [$ref.commit, $ref.sha256] or
+          # Version 0.0.0 of the server says nothing about call maps.
+          ($ref | has("call_map")) and .calls != $ref.call_map)
+      | $ref.name]
+    | . == [] or $now - $published_at <= $late
   ' server.json > /dev/null
 }
 

@@ -5,7 +5,7 @@ After=pumpkin-codegraph.socket
 StartLimitIntervalSec=0
 
 [Service]
-ExecStart=/opt/pumpkin-codegraph/current/pumpkin-codegraph serve --listen stdin --data /var/lib/pumpkin-codegraph/current --upstream /var/lib/pumpkin-codegraph/pumpkin-master --releases 10
+ExecStart=/opt/pumpkin-codegraph/current/pumpkin-codegraph serve --listen stdin --data /var/lib/pumpkin-codegraph/current --upstream /var/lib/pumpkin-codegraph/pumpkin-master
 # The socket is standard input. The process has no network to open another one in.
 StandardInput=socket
 StandardOutput=journal

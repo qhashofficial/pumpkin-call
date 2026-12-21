@@ -1,6 +1,7 @@
 //! The call map: which function of Pumpkin's core calls which, as the compiler resolved it for
 //! one commit. It is built once and then only read.
 
+mod answer;
 mod link;
 mod mir;
 mod names;
@@ -21,6 +22,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::graph::sha256;
 use crate::store::{git, unpack};
+
+pub use answer::answer;
 
 /// Bumped when the format or the meaning of a map changes.
 const SCHEMA: &str = "1";

@@ -190,6 +190,7 @@ impl Server {
                 "commit": graph.commit,
                 "commit_date": graph.commit_date,
                 "sha256": graph.sha256,
+                "call_map": graph.calls,
             })
         });
         let calls = tools::TOOLS.iter().zip(&self.calls);
@@ -368,6 +369,7 @@ mod tests {
                 "commit": entry["commit"],
                 "commit_date": entry["commit_date"],
                 "sha256": entry["sha256"],
+                "call_map": entry["calls"],
             })
         };
         assert_eq!(
@@ -385,7 +387,7 @@ mod tests {
         let tools = serde_json::to_vec(&tools::list())?;
         assert_eq!(status["tools_hash"], sha256(&tools));
         let calls = status["calls"].as_object().context("calls")?;
-        assert_eq!(calls.len(), 12);
+        assert_eq!(calls.len(), 13);
         assert_eq!((&calls["refs"], &calls["card"]), (&json!(2), &json!(1)));
         assert_eq!(calls["search"], 0);
         Ok(())

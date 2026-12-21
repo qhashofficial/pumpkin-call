@@ -42,7 +42,7 @@ fi
 
 # The published graphs without the releases that the server leaves out.
 mkdir "$work/data"
-ln -s "$(cd "$DATA" && pwd)/graphs" "$work/data/graphs"
+ln -s "$(cd "$DATA" && pwd)"/{graphs,calls} "$work/data"
 jq --slurpfile status "$work/status.json" '
   .releases |= map(select(.tag | IN($status[0].refs[].name)))
 ' "$DATA/index.json" > "$work/data/index.json"
@@ -50,15 +50,20 @@ jq --slurpfile status "$work/status.json" '
 # Only the same graph can give the same answer. The server may still wait for a new `master`.
 jq -c --slurpfile status "$work/status.json" '
   .master + { tag: "master" }, .releases[]
-  | select([.tag, .sha256] | IN($status[0].refs[] | [.name, .sha256]))
+  | select([.tag, .sha256, .calls] | IN($status[0].refs[] | [.name, .sha256, .call_map]))
 ' "$work/data/index.json" > "$work/same.jsonl"
 if [ ! -s "$work/same.jsonl" ]; then
   echo "The server has none of the published graphs." >&2
   exit 1
 fi
 while read -r graph; do
-  gzip -dc "$work/data/graphs/$(jq -r .commit <<< "$graph").json.gz" | jq -c --argjson graph "$graph" '
-    { ref: $graph.tag, names: (.nodes | group_by(.kind) | map({ (.[0].kind): map(.name[:128]) }) | add) }'
+  file=$(jq -r .commit <<< "$graph").json.gz
+  # The functions of the call map, if there is one, are one more kind of names.
+  if [ "$(jq .calls <<< "$graph")" != null ]; then gzip -dc "$work/data/calls/$file"; fi |
+    jq '{ compiled: .definitions | map(.name[:128]) }' > "$work/compiled.json"
+  gzip -dc "$work/data/graphs/$file" | jq -c --argjson graph "$graph" --slurpfile compiled "$work/compiled.json" '
+    { ref: $graph.tag, commit: $graph.commit,
+      names: (.nodes | group_by(.kind) | map({ (.[0].kind): map(.name[:128]) }) + $compiled | add) }'
 done < "$work/same.jsonl" > "$work/names.jsonl"
 
 pumpkin-codegraph mcp <<< '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' > "$work/tools.json"
@@ -68,21 +73,28 @@ jq -nc --argjson count "$count" --argjson seed "$seed" --slurpfile graphs "$work
   def next: . * 48271 % 2147483647;
   def pick($number): .[$number % length];
   { fires: ["event"], packet: ["java_packet", "bedrock_packet"], wit: ["wit_function", "wit_type"],
-    config: ["config"], command: ["command"], data: ["data_table"] } as $kinds
-  | $tools[0].result.tools
+    config: ["config"], command: ["command"], data: ["data_table"], calls: ["compiled"] } as $kinds
+  # Old releases lack some kinds, and most versions have no call map.
+  | ($graphs | map(.names | keys[]) | unique) as $there
+  | def kinds: $kinds[.] // ($there - ["compiled"]) | map(select(IN($there[])));
+  $tools[0].result.tools | map(select(.name | kinds != []))
   # The list of versions is the same only if all graphs are.
   | map(select(.name != "refs" or ($graphs | length) == ($status[0].refs | length))) as $tools
   | foreach range($count) as $i ($seed % 2147483646 + 1 | next; next | next | next;
       . as $a | next as $b | ($b | next) as $c
       | $tools[$i % ($tools | length)] as { $name, $inputSchema }
-      | ($graphs | pick($a)) as $graph
       | if $name == "refs" then {}
         elif $name == "diff" then
-          { from: $graph.ref, to: ($graphs | pick($b) | .ref) }
+          { from: ($graphs | pick($a) | .ref), to: ($graphs | pick($b) | .ref) }
           + ($inputSchema.properties.section.enum + [null] | pick($c) | if . then { section: . } else {} end)
         else
-          ($graph.names | .[$kinds[$name] // keys | pick($b)] | pick($c)) as $query
-          | { $query, ref: $graph.ref }
+          ($name | kinds | pick($b)) as $kind
+          | ($graphs | map(select(.names[$kind])) | pick($a)) as $graph
+          | { query: ($graph.names[$kind] | pick($c)), ref: $graph.ref }
+          + if $name == "calls" then
+              { base: $graph.commit }
+              + ($inputSchema.properties.direction.enum + [null] | pick($b) | if . then { direction: . } else {} end)
+            else {} end
         end
       | { jsonrpc: "2.0", id: $i, method: "tools/call", params: { $name, arguments: . } })
 ' > "$work/questions.jsonl"

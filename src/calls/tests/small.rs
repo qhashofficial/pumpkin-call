@@ -6,7 +6,7 @@ use std::fs;
 use anyhow::{Context, Result};
 use serde_json::json;
 
-use super::super::{CallMap, SCHEMA, link, mir};
+use super::super::{CallMap, SCHEMA, answer, link, mir};
 use super::{FILE, MIR};
 
 /// A function in MIR with the line its result stands in, its locals and its blocks. Each block has
@@ -64,6 +64,12 @@ fn calls(map: &CallMap) -> Vec<String> {
         format!("{} {sign} {to}{locks}", site.line)
     });
     sites.collect()
+}
+
+fn ask(map: &CallMap, query: &str, direction: &str) -> Result<String> {
+    let args = [("query", query), ("direction", direction)];
+    let args = args.map(|(key, value)| (key.to_string(), value.to_string()));
+    answer(map, "master", &args.into(), false)
 }
 
 const LOCKS: &str = "\
@@ -326,6 +332,18 @@ fn a_call_through_a_trait_is_certain_only_for_a_known_type() -> Result<()> {
         format!("20 ? {every}"),
     ];
     assert_eq!(calls(&map), expected);
+    for (query, says) in [
+        ("Pig::from", "this caller."),
+        (
+            "Cow::world",
+            "this caller, and the possible ones that apply.",
+        ),
+        ("world", "these callers, and the possible ones that apply."),
+    ] {
+        let answer = ask(&map, query, "callers")?;
+        let line = format!("\n\nAfter you edit, check your git diff against {says}\n");
+        assert!(answer.ends_with(&line), "{query}: {answer}");
+    }
     Ok(())
 }
 
@@ -418,6 +436,22 @@ fn a_call_goes_to_the_one_with_its_name() -> Result<()> {
         "37 = Short::new:7",
     ];
     assert_eq!(calls(&map), expected);
+
+    let file = FILE;
+    for (query, says) in [
+        ("Made::act", format!("`Made::act`  {file}:21-25\n")),
+        (
+            "uses",
+            "\n2 more calls here could not be resolved: line 32 `name`, line 33 a function pointer or a closure\n".to_string(),
+        ),
+        (
+            "bucket.rs:11",
+            format!("WHICH ONE: a macro writes 4 functions at {file}:11. Ask for one by its name: `One::a`, `One::act`, `Two::a`, `Two::act`\n"),
+        ),
+    ] {
+        let answer = ask(&map, query, "callees")?;
+        assert!(answer.contains(&says), "{query}: {answer}");
+    }
     Ok(())
 }
 

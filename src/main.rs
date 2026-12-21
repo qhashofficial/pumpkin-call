@@ -138,7 +138,7 @@ fn serve_command(data: Arg) -> Command {
             Arg::new("releases")
                 .long("releases")
                 .value_name("COUNT")
-                .default_value("2")
+                .default_value("10")
                 .value_parser(clap::value_parser!(usize))
                 .help("How many of the newest releases to serve besides master."),
         )
