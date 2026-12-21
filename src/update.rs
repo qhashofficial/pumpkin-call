@@ -483,14 +483,17 @@ mod tests {
         let (data, update) = (sandbox.path("data"), ["update", "../data"]);
         sandbox.run("pumpkin", &update)?;
         let published = files(&data)?;
-        // The arms move into a macro that no extractor knows.
+        // The rows become calls of a macro that no extractor knows.
         let table = sandbox.path("pumpkin/crates/pumpkin-core/src/block/entities/mod.rs");
-        let arms = fs::read_to_string(&table)?;
-        fs::write(&table, arms.replace("match id {", "arms! {"))?;
-        sandbox.commit("refactor: move the arms (#8)")?;
+        let rows = fs::read_to_string(&table)?;
+        fs::write(
+            &table,
+            rows.replace("const FACTORIES", "table! { const FACTORIES") + "}",
+        )?;
+        sandbox.commit("refactor: move the table (#8)")?;
         let error = sandbox.fail("pumpkin", &update)?;
         assert!(
-            error.contains("\n- `block_entity` went from 2 to 0"),
+            error.contains("\n- `block_entity` went from 4 to 0"),
             "{error}"
         );
         assert!(
@@ -518,7 +521,7 @@ mod tests {
         let code = fs::read_to_string(&registry)?;
         fs::write(
             &registry,
-            code.replace("manager.register(TrappedChestBlock);", ""),
+            code.replace("manager.register_override(TrappedChestBlock);", ""),
         )?;
         let commit = sandbox.commit("refactor: drop a block (#9)")?;
         let error = sandbox.fail("pumpkin", &update)?;

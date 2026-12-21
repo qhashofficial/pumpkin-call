@@ -383,9 +383,9 @@ pub fn type_ident(ty: &syn::Type) -> Option<String> {
     }
 }
 
-/// Every identifier that appears in a type (`Option<Arc<Foo>>` -> Option, Arc, Foo).
-pub fn type_idents(ty: &syn::Type) -> Vec<String> {
-    tokens(ty)
+/// Every identifier that appears in a piece of code (`Option<Arc<Foo>>` -> Option, Arc, Foo).
+pub fn idents(code: &impl ToTokens) -> Vec<String> {
+    tokens(code)
         .split(|c: char| !(c.is_alphanumeric() || c == '_'))
         .filter(|s| s.chars().next().is_some_and(char::is_alphabetic))
         .map(str::to_string)

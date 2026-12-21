@@ -261,7 +261,7 @@ impl<'a> Resolver<'a> {
         for file in &src.files {
             for item in &file.ast.items {
                 if let syn::Item::Static(st) = item
-                    && let Some(ty) = config_of(&source::type_idents(&st.ty))
+                    && let Some(ty) = config_of(&source::idents(&st.ty))
                 {
                     statics.insert(st.ident.to_string(), ty);
                 }
@@ -392,7 +392,7 @@ impl Hooks for Reads<'_> {
         for input in &f.sig.inputs {
             if let FnArg::Typed(t) = input
                 && let Pat::Ident(id) = &*t.pat
-                && let Some(ty) = source::type_idents(&t.ty)
+                && let Some(ty) = source::idents(&t.ty)
                     .into_iter()
                     .find(|i| self.r.structs.contains_key(i.as_str()))
                 && let Some(res) = self.r.section(&ty)

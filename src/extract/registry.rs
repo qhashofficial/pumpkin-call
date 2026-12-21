@@ -2,10 +2,11 @@
 
 use std::collections::{HashMap, HashSet};
 
+use quote::ToTokens;
 use serde_json::json;
+use syn::Expr;
 use syn::spanned::Spanned;
 use syn::visit::Visit;
-use syn::{Expr, Pat};
 
 use super::{built_type, obj, type_name};
 use crate::defs::{Defs, StructDef};
@@ -46,7 +47,8 @@ fn hooks_of(defs: &Defs, ty: &str, behaviour: &str) -> Vec<String> {
         .collect()
 }
 
-/// A `default_registry()` that registers behaviour types with `manager.register(Foo)`.
+/// A `default_registry()` that registers behaviour types with `manager.register(Foo)` or
+/// `manager.register_override(Foo)`.
 struct Registry {
     /// Path inside the server crate's `src/`.
     file: &'static str,
@@ -61,7 +63,9 @@ fn registry(src: &Source, defs: &Defs, g: &mut Graph, spec: &Registry) {
     impl Hooks for R {
         fn expr(&mut self, _f: &SourceFile, ctx: &Ctx, e: &Expr) {
             let Expr::MethodCall(m) = e else { return };
-            if m.method != "register" || ctx.fn_name.as_deref() != Some("default_registry") {
+            if !(m.method == "register" || m.method == "register_override")
+                || ctx.fn_name.as_deref() != Some("default_registry")
+            {
                 return;
             }
             let Some(arg) = m.args.first() else { return };
@@ -111,55 +115,71 @@ fn registry(src: &Source, defs: &Defs, g: &mut Graph, spec: &Registry) {
     }
 }
 
-/// Match arms `Foo::ID => ..` in `block_entity_from_nbt()`.
+/// The function that builds a block entity from its saved data.
+const BUILDER: &str = "block_entity_from_nbt";
+
+/// Block entity types named in the match of [`BUILDER`] or in the table it reads.
 fn block_entities(src: &Source, defs: &Defs, g: &mut Graph) {
-    struct R(Vec<(String, String, u32)>);
-    impl Hooks for R {
-        fn expr(&mut self, _f: &SourceFile, ctx: &Ctx, e: &Expr) {
-            let Expr::Match(m) = e else { return };
-            if ctx.fn_name.as_deref() != Some("block_entity_from_nbt") {
-                return;
+    /// The identifiers in each match arm or table row, and its line.
+    struct Rows(Vec<(Vec<String>, u32)>);
+    impl Rows {
+        fn add(&mut self, row: &(impl ToTokens + Spanned)) {
+            self.0.push((source::idents(row), source::line(row.span())));
+        }
+    }
+    impl Hooks for Rows {
+        fn item(&mut self, _f: &SourceFile, _ctx: &Ctx, item: &syn::Item) {
+            if let syn::Item::Const(c) = item
+                && let Expr::Reference(table) = &*c.expr
+                && let Expr::Array(rows) = &*table.expr
+            {
+                rows.elems.iter().for_each(|row| self.add(row));
             }
-            for arm in &m.arms {
-                let Pat::Path(p) = &arm.pat else { continue };
-                let segs: Vec<String> = p
-                    .path
-                    .segments
-                    .iter()
-                    .map(|s| s.ident.to_string())
-                    .collect();
-                if let [.., ty, id] = segs.as_slice()
-                    && id == "ID"
-                    && let Some(k) = &ctx.fn_key
-                {
-                    self.0
-                        .push((ty.clone(), k.clone(), source::line(arm.pat.span())));
-                }
+        }
+        fn expr(&mut self, _f: &SourceFile, ctx: &Ctx, e: &Expr) {
+            if ctx.fn_name.as_deref() == Some(BUILDER)
+                && let Expr::Match(m) = e
+            {
+                m.arms.iter().for_each(|arm| self.add(arm));
             }
         }
     }
     for f in src.find("block/entities/mod.rs") {
-        let mut r = R(Vec::new());
-        source::walk(f, &mut r);
-        for (ty, fn_key, line) in r.0 {
-            let key = format!("block_entity:{ty}");
-            let def = struct_in_crate(defs, &ty, &f.krate);
+        let Some(builder) = defs.fns_named(BUILDER).find(|b| b.file == f.path) else {
+            continue;
+        };
+        let mut rows = Rows(Vec::new());
+        source::walk(f, &mut rows);
+        for (idents, line) in rows.0 {
+            // The type can be a struct or an alias, so only its name tells it from the rest.
+            let Some(ty) = idents
+                .iter()
+                .find(|i| i.strip_suffix("BlockEntity").is_some_and(|n| !n.is_empty()))
+            else {
+                continue;
+            };
+            let def = struct_in_crate(defs, ty, &f.krate);
+            // The id is `Foo::ID`, or a constant with another name in the row.
             let id = defs
-                .impls_of(&ty)
+                .impls_of(ty)
                 .flat_map(|i| i.consts.iter())
                 .find(|(n, _)| n == "ID")
-                .map(|(_, v)| v.trim_matches('"').to_string());
-            g.add(Node {
-                key: key.clone(),
+                .map(|(_, v)| v.trim_matches('"').to_string())
+                .or_else(|| {
+                    let mut others = idents.iter().filter(|i| *i != "ID");
+                    others.find_map(|i| defs.const_str(i, &f.path))
+                });
+            let key = g.add(Node {
+                key: format!("block_entity:{ty}"),
                 kind: "block_entity".into(),
                 name: ty.clone(),
-                file: def.map(|s| s.file.clone()).unwrap_or_default(),
-                line: def.map_or(0, |s| s.line),
+                file: def.map_or_else(|| f.path.clone(), |s| s.file.clone()),
+                line: def.map_or(line, |s| s.line),
                 signature: def.map(|s| s.sig.clone()).unwrap_or_default(),
                 doc: def.map(|s| s.doc.clone()).unwrap_or_default(),
-                data: obj(json!({ "id": id, "hooks": hooks_of(defs, &ty, "BlockEntity") })),
+                data: obj(json!({ "id": id, "hooks": hooks_of(defs, ty, "BlockEntity") })),
             });
-            let reg = defs.fn_node(g, &fn_key);
+            let reg = defs.fn_node(g, &builder.key);
             g.add_edge(Edge::new(&key, &reg, "registered_in", &f.path, line));
         }
     }

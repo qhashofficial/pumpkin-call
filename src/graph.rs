@@ -20,7 +20,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 /// Bumped when the same source gives a different graph, so stored graphs are rebuilt.
-pub const SCHEMA_VERSION: &str = "5";
+pub const SCHEMA_VERSION: &str = "6";
 
 /// The most bytes of JSON a graph file may hold.
 const MAX_JSON: u64 = 200_000_000;

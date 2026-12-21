@@ -419,7 +419,7 @@ fn struct_def(file: &SourceFile, s: &syn::ItemStruct) -> StructDef {
                 .map(ToString::to_string)
                 .unwrap_or_default(),
             ty: file.snippet(f.ty.span()),
-            ty_idents: source::type_idents(&f.ty),
+            ty_idents: source::idents(&f.ty),
             doc: source::doc(&f.attrs),
             line: f
                 .ident

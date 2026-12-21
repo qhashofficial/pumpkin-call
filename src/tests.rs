@@ -12,6 +12,8 @@ use crate::graph::{Graph, s};
 use crate::store::git;
 use crate::{cli, extract, run};
 
+const BLOCK_ENTITIES: &str = "crates/pumpkin-core/src/block/entities/mod.rs";
+
 /// The files of the tree.
 pub const FILES: &[(&str, &str)] = &[
     ("Cargo.toml", "[workspace.package]\nversion = \"9.9.9\"\n"),
@@ -223,7 +225,7 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
         "pub fn default_registry() -> Arc<BlockRegistry> {
     let mut manager = BlockRegistry::default();
     manager.register(ChestBlock);
-    manager.register(TrappedChestBlock);
+    manager.register_override(TrappedChestBlock);
     manager.register_fluid(FlowingWater);
     manager
 }
@@ -243,20 +245,28 @@ pub struct TrappedChestBlock;
         "pub struct ChestBlockEntity;
 impl ChestBlockEntity { pub const ID: &'static str = \"minecraft:chest\"; }
 impl BlockEntity for ChestBlockEntity { fn tick(&self) {} }
+pub const MAP_BLOCK_ENTITY_ID: &str = \"minecraft:map\";
+pub struct MapBlockEntity;
+impl BlockEntity for MapBlockEntity {}
 pub struct SmokerBlockEntity;
 impl SmokerBlockEntity { pub const ID: &'static str = \"minecraft:smoker\"; }
-impl BlockEntity for SmokerBlockEntity {}
+impl_block_entity_for_cooking!(SmokerBlockEntity);
+pub type SensorBlockEntity = Sensor<false>;
 ",
     ),
     (
-        "crates/pumpkin-core/src/block/entities/mod.rs",
-        "pub fn block_entity_from_nbt(nbt: &NbtCompound) -> Option<Arc<dyn BlockEntity>> {
-    match id {
-        types::ChestBlockEntity::ID => Some(Arc::new(types::ChestBlockEntity::from_nbt(nbt, pos))),
-        types::SmokerBlockEntity::ID => Some(Arc::new(types::SmokerBlockEntity::from_nbt(nbt, pos))),
-        _ => None,
-    }
-}
+        BLOCK_ENTITIES,
+        "struct BlockEntityFactory { id: &'static str, from_nbt: FromNbt }
+const FACTORIES: &[BlockEntityFactory] = &[
+    block_entity_entry!(\"chest\", types::ChestBlockEntity, create: |pos| Arc::new(ChestBlockEntity::new(pos))),
+    BlockEntityFactory {
+        id: types::MAP_BLOCK_ENTITY_ID,
+        from_nbt: |nbt, pos| Arc::new(types::MapBlockEntity::from_nbt(nbt, pos)),
+    },
+    block_entity_entry!(\"smoker\", types::SmokerBlockEntity),
+    block_entity_entry!(\"sensor\", types::SensorBlockEntity),
+];
+pub fn block_entity_from_nbt(nbt: &NbtCompound) -> Option<Arc<dyn BlockEntity>> { find(FACTORIES, nbt) }
 ",
     ),
     ("crates/pumpkin-config/Cargo.toml", "[package]\nname = \"pumpkin-config\"\n"),
@@ -473,6 +483,90 @@ fn layers_link_the_right_code() -> Result<()> {
     assert!(
         users.contains(&"fn:pumpkin_core::world::World::tick"),
         "{users:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn blocks_are_read_from_every_register_call() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    fixture(dir.path())?;
+    let g = extract::index(dir.path())?;
+    let blocks: Vec<&str> = g
+        .nodes
+        .iter()
+        .filter(|n| n.kind == "block")
+        .map(|n| n.name.as_str())
+        .collect();
+    assert_eq!(blocks, ["ChestBlock", "TrappedChestBlock"]);
+    Ok(())
+}
+
+/// Name, id, hooks and place of registration of every block entity.
+fn block_entities(g: &Graph) -> Vec<(&str, &str, String, u32)> {
+    g.nodes
+        .iter()
+        .filter(|n| n.kind == "block_entity")
+        .map(|n| {
+            let line = g.out_edges(&n.key).map(|e| e.line).next().unwrap_or(0);
+            (
+                n.name.as_str(),
+                s(&n.data, "id"),
+                n.data["hooks"].to_string(),
+                line,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn block_entities_are_read_from_a_table_and_from_a_match() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    fixture(dir.path())?;
+    let table = extract::index(dir.path())?;
+    let (tick, none) = (r#"["tick"]"#.to_string(), "[]".to_string());
+    assert_eq!(
+        block_entities(&table),
+        [
+            ("ChestBlockEntity", "minecraft:chest", tick.clone(), 3),
+            ("MapBlockEntity", "minecraft:map", none.clone(), 4),
+            ("SensorBlockEntity", "", none.clone(), 9),
+            ("SmokerBlockEntity", "minecraft:smoker", none.clone(), 8),
+        ]
+    );
+    assert_eq!(
+        out_to(&table, "block_entity:ChestBlockEntity", "registered_in"),
+        ["fn:pumpkin_core::block::entities::block_entity_from_nbt"]
+    );
+    // An alias has no struct of its own, so its row is the place to open.
+    let alias = table
+        .node("block_entity:SensorBlockEntity")
+        .context("alias")?;
+    assert_eq!((alias.file.as_str(), alias.line), (BLOCK_ENTITIES, 9));
+
+    // The releases up to 0.3.0 build them in a match.
+    fs::write(
+        dir.path().join(BLOCK_ENTITIES),
+        "pub fn block_entity_from_nbt(nbt: &NbtCompound) -> Option<Arc<dyn BlockEntity>> {
+    match id {
+        types::ChestBlockEntity::ID => Some(Arc::new(types::ChestBlockEntity::from_nbt(nbt, pos))),
+        types::MAP_BLOCK_ENTITY_ID => Some(Arc::new(types::MapBlockEntity::from_nbt(nbt, pos))),
+        types::SmokerBlockEntity::ID => Some(Arc::new(types::SmokerBlockEntity::from_nbt(nbt, pos))),
+        types::SensorBlockEntity::ID => Some(Arc::new(types::SensorBlockEntity::from_nbt(nbt, pos))),
+        _ => None,
+    }
+}
+",
+    )?;
+    let arms = extract::index(dir.path())?;
+    assert_eq!(
+        block_entities(&arms),
+        [
+            ("ChestBlockEntity", "minecraft:chest", tick, 3),
+            ("MapBlockEntity", "minecraft:map", none.clone(), 4),
+            ("SensorBlockEntity", "", none.clone(), 6),
+            ("SmokerBlockEntity", "minecraft:smoker", none, 5),
+        ]
     );
     Ok(())
 }
