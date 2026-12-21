@@ -7,6 +7,7 @@ use std::{error, fmt};
 use anyhow::{Context, Result};
 use serde::Deserialize;
 
+use crate::calls::CallMap;
 use crate::data::{Index, Release};
 use crate::graph::{Edge, Graph, s};
 
@@ -85,9 +86,13 @@ fn facts() -> Result<Vec<Fact>> {
     Ok(canaries.facts)
 }
 
-/// Nodes and edges of each kind.
-pub fn counts(graph: &Graph) -> BTreeMap<String, usize> {
+/// Nodes and edges of each kind, and what the call map has.
+pub fn counts(graph: &Graph, calls: Option<&CallMap>) -> BTreeMap<String, usize> {
     let mut counts = BTreeMap::new();
+    if let Some(calls) = calls {
+        counts.insert("compiled function".into(), calls.definitions.len());
+        counts.insert("compiled call".into(), calls.sites.len());
+    }
     let nodes = graph.nodes.iter().map(|n| &n.kind);
     for kind in nodes.chain(graph.edges.iter().map(|e| &e.kind)) {
         *counts.entry(kind.clone()).or_default() += 1;
@@ -95,12 +100,17 @@ pub fn counts(graph: &Graph) -> BTreeMap<String, usize> {
     counts
 }
 
-/// Checks the graph of `master` and the releases that come with it, on their own and against
-/// the `previous` ones they replace.
-pub fn check(master: &Graph, releases: &[Release], previous: Option<&Index>) -> Result<()> {
+/// Checks the graph and the call map of `master` and the releases that come with it, on their
+/// own and against the `previous` ones they replace.
+pub fn check(
+    master: &Graph,
+    calls: Option<&CallMap>,
+    releases: &[Release],
+    previous: Option<&Index>,
+) -> Result<()> {
     let mut reasons = Vec::new();
     if let Some(previous) = previous {
-        let now = counts(master);
+        let now = counts(master, calls);
         for (kind, before) in &previous.master.counts {
             let now = now.get(kind).copied().unwrap_or(0);
             if now * 100 < before * (100 - LOSS) {
@@ -152,7 +162,7 @@ mod tests {
 
     #[test]
     fn a_graph_without_one_of_the_facts_is_refused() -> Result<()> {
-        check(&graph()?, &[], None)?;
+        check(&graph()?, None, &[], None)?;
         for fact in facts()? {
             let mut lost = graph()?;
             if fact.r#in.is_none() && fact.out.is_none() {
@@ -172,7 +182,9 @@ mod tests {
                         .is_some_and(|p| Some(p) != platform)
             });
             lost.finish();
-            let refused = check(&lost, &[], None).err().context(fact.node.clone())?;
+            let refused = check(&lost, None, &[], None)
+                .err()
+                .context(fact.node.clone())?;
             let refused = refused.to_string();
             assert!(refused.contains(&fact.node), "{refused}");
             // Losing one fact is one reason.
@@ -195,7 +207,7 @@ mod tests {
         }
         // Every other layer hangs on functions and files, and commands on their permissions.
         kinds.extend(["file", "fn", "permission"]);
-        let counts = counts(&graph);
+        let counts = counts(&graph, None);
         let all: BTreeSet<&str> = counts.keys().map(String::as_str).collect();
         assert_eq!(all, kinds);
         Ok(())
@@ -207,6 +219,7 @@ mod tests {
             commit: "0".repeat(40),
             commit_date: String::new(),
             sha256: String::new(),
+            calls: None,
         };
         Index {
             schema: String::new(),
@@ -235,11 +248,11 @@ mod tests {
                 ..Node::default()
             });
         }
-        let now = counts(&graph);
+        let now = counts(&graph, None);
         let refusal = |kind: &str, before: usize| {
             let mut counts = now.clone();
             counts.insert(kind.into(), before);
-            let refused = check(&graph, &[], Some(&index(counts, 0))).err();
+            let refused = check(&graph, None, &[], Some(&index(counts, 0))).err();
             refused.map(|e| e.to_string())
         };
         for before in [0, 80, 100] {
@@ -255,9 +268,9 @@ mod tests {
     fn a_graph_may_bring_five_warnings() -> Result<()> {
         let mut graph = graph()?;
         graph.warnings = vec!["odd".into(); 7];
-        let counts = counts(&graph);
-        check(&graph, &[], Some(&index(counts.clone(), 2)))?;
-        let refused = check(&graph, &[], Some(&index(counts, 1))).err();
+        let counts = counts(&graph, None);
+        check(&graph, None, &[], Some(&index(counts.clone(), 2)))?;
+        let refused = check(&graph, None, &[], Some(&index(counts, 1))).err();
         assert_eq!(
             refused.context("warnings")?.to_string(),
             "nothing is published:\n- the warnings went from 1 to 7"
@@ -274,18 +287,19 @@ mod tests {
                 commit: digit.repeat(40),
                 commit_date: String::new(),
                 sha256: String::new(),
+                calls: None,
             },
         };
-        let mut previous = index(counts(&graph), 0);
+        let mut previous = index(counts(&graph, None), 0);
         previous.releases = vec![release("1.0.0", "1"), release("1.1.0", "2")];
         let more = [
             release("1.0.0", "1"),
             release("1.1.0", "2"),
             release("1.2.0", "3"),
         ];
-        check(&graph, &more, Some(&previous))?;
+        check(&graph, None, &more, Some(&previous))?;
         let moved = [release("1.0.0", "4")];
-        let refused = check(&graph, &moved, Some(&previous))
+        let refused = check(&graph, None, &moved, Some(&previous))
             .err()
             .context("moved")?;
         assert_eq!(
@@ -294,6 +308,6 @@ mod tests {
              - release 1.0.0 is now 444444444444 instead of 111111111111\n\
              - release 1.1.0 is gone"
         );
-        check(&graph, &moved, None)
+        check(&graph, None, &moved, None)
     }
 }

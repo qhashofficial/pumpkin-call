@@ -1,6 +1,5 @@
 //! Answers questions about how the Pumpkin Minecraft server is wired.
 
-#[expect(dead_code, reason = "no command builds a map yet")]
 mod calls;
 mod data;
 mod defs;
@@ -112,7 +111,10 @@ fn cli() -> Command {
                         .long("accept-loss")
                         .action(ArgAction::SetTrue)
                         .help("Publish even if much of what the last run published is gone."),
-                ),
+                )
+                .arg(Arg::new("mir").long("mir").value_name("FILE").help(
+                    "Build the call map of HEAD from the MIR of pumpkin-core, <commit>.mir.",
+                )),
         )
 }
 
@@ -208,7 +210,8 @@ fn run(dir: &Path, cache: &Path, matches: &ArgMatches) -> Result<String> {
         }
         "update" => {
             let (repo, data) = (store::checkout(dir)?, dir.join(given("dir")));
-            update::run(&store, &repo, &data, flag("accept-loss"))
+            let mir = option("mir").map(|file| dir.join(file));
+            update::run(&store, &repo, &data, mir.as_deref(), flag("accept-loss"))
         }
         _ => {
             let tool = tools::find(name).context("no such tool")?;

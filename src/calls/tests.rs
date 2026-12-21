@@ -1,13 +1,50 @@
-//! The map of a small core.
+//! A small core with its MIR, from the build of the map to the answer of the server.
 
 mod small;
+
+use std::fs;
 
 use anyhow::{Context, Result};
 
 use super::mir;
+use crate::data::Index;
+use crate::tests::Sandbox;
 
 const FILE: &str = "crates/pumpkin-core/src/bucket.rs";
-
+const SOURCE: &str = "\
+pub fn fill(world: &World) -> bool {
+    world.wet()
+}
+impl Player {
+    pub fn use_bucket(&self) {
+        let items = self.items.lock();
+        fill(&self.world);
+        drop(items);
+    }
+}
+impl Fluid for Water {
+    fn flow(&self) { fill(self.world); }
+}
+pub fn tick(fluid: &dyn Fluid) {
+    fluid.flow();
+    spawn(move || {
+        fill(world);
+    });
+}
+pub struct Nothing;
+";
+const OTHER: &str = "\
+impl Dispenser {
+    fn dispense(&self) { fill(self.world); }
+    fn tick(&self) { let _ = vec![fill(self.world)]; }
+}
+static USES: [fn(&Player); 1] = [|player| {
+    player.use_bucket()
+}];
+#[derive(Clone)]
+struct Cup;
+";
+/// `$` is the file and `%` the other one.
 const MIR: &str = r"// WARNING: This output format is intended for human consumers only
 fn fill(_1: &World) -> bool {
     debug world => _1;                   // in scope 0 at $:1:13: 1:18
@@ -120,6 +157,41 @@ fn dispenser::<impl at %:8:10: 8:15>::clone(_1: &Cup) -> Cup {
 }
 ";
 
+struct Core {
+    sandbox: Sandbox,
+    commit: String,
+}
+
+impl Core {
+    /// A checkout with its published graphs, `master` with a call map.
+    fn new() -> Result<Self> {
+        let sandbox = Sandbox::new()?;
+        let write = |path: &str, text: &str| fs::write(sandbox.path("pumpkin").join(path), text);
+        let other = FILE.replace("bucket", "dispenser");
+        write(FILE, SOURCE)?;
+        write(&other, OTHER)?;
+        let commit = sandbox.commit("feat: buckets (#2)")?;
+        let core = Self { sandbox, commit };
+        core.update(&core.commit)?;
+        Ok(core)
+    }
+
+    /// Updates the data with the map of `commit`.
+    fn update(&self, commit: &str) -> Result<String> {
+        let mir = format!("{commit}.mir");
+        let text = MIR.replace('$', FILE);
+        let text = text.replace('%', &FILE.replace("bucket", "dispenser"));
+        fs::write(self.sandbox.path(&mir), text)?;
+        let mir = format!("../{mir}");
+        self.sandbox
+            .run("pumpkin", &["update", "../data", "--mir", &mir])
+    }
+
+    fn index(&self) -> Result<Index> {
+        Ok(Index::open(&self.sandbox.path("data"))?)
+    }
+}
+
 #[test]
 fn a_function_has_its_calls_with_their_lines() -> Result<()> {
     let text = MIR.replace('$', FILE);
@@ -139,5 +211,81 @@ fn a_function_has_its_calls_with_their_lines() -> Result<()> {
             "8 std::mem::drop::<std::sync::MutexGuard<'_, Items>> {\"std::sync::MutexGuard<'_, Items>\"}",
         ]
     );
+    Ok(())
+}
+
+#[test]
+fn a_map_is_published_with_its_commit_or_not_at_all() -> Result<()> {
+    let core = Core::new()?;
+    let map = super::path(&core.sandbox.path("data"), &core.commit);
+    let before = core.index()?.master.graph.calls.context("a map")?;
+
+    // The next commit has no map yet, so the old set stays.
+    core.sandbox.git(&["tag", "1.0.0"])?;
+    fs::write(
+        core.sandbox.path("pumpkin/crates/pumpkin-core/src/lib.rs"),
+        "",
+    )?;
+    let commit = core.sandbox.commit("feat: third (#3)")?;
+    let error = core.sandbox.fail("pumpkin", &["update", "../data"])?;
+    assert!(
+        error.contains("`compiled call` went from 7 to 0"),
+        "{error}"
+    );
+    let index = core.index()?;
+    assert_eq!(index.master.graph.commit, core.commit);
+
+    // So it does with the map of another commit.
+    let old = format!("../{}.mir", core.commit);
+    let old = ["update", "../data", "--mir", &old];
+    let error = core.sandbox.fail("pumpkin", &old)?;
+    let reason = format!("is not the MIR of {commit}");
+    assert!(error.contains(&reason), "{error}");
+
+    // And with one that has no calls.
+    let empty = format!("../{commit}.mir");
+    fs::write(core.sandbox.path("elsewhere").join(&empty), "")?;
+    let empty = ["update", "../data", "--mir", &empty];
+    assert_eq!(
+        core.sandbox.fail("pumpkin", &empty)?,
+        "the MIR has no calls"
+    );
+
+    // With its own map both change together, and the release keeps the one it had as `master`.
+    core.update(&commit)?;
+    let index = core.index()?;
+    assert_eq!(index.master.graph.commit, commit);
+    assert_eq!(index.releases[0].graph.calls, Some(before));
+    assert!(map.exists());
+    core.sandbox.run("elsewhere", &["verify-data", "../data"])?;
+
+    // A map that is not the named one is refused with everything else.
+    fs::copy(super::path(&core.sandbox.path("data"), &commit), &map)?;
+    let error = core
+        .sandbox
+        .fail("elsewhere", &["verify-data", "../data"])?;
+    assert!(
+        error.starts_with(&format!("the call map of {} is refused", core.commit)),
+        "{error}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_release_at_head_has_the_same_map() -> Result<()> {
+    let core = Core::new()?;
+    core.sandbox.git(&["tag", "1.0.0"])?;
+    core.sandbox.run("pumpkin", &["update", "../data"])?;
+    // Another map of the same commit replaces the one of both.
+    let mir = format!("{}.mir", core.commit);
+    let text = fs::read_to_string(core.sandbox.path(&mir))?;
+    let text = text.replace("= Player::use_bucket(", "= Player::other(");
+    fs::write(core.sandbox.path(&mir), text)?;
+    let mir = format!("../{mir}");
+    core.sandbox
+        .run("pumpkin", &["update", "../data", "--mir", &mir])?;
+    let index = core.index()?;
+    assert_eq!(index.releases[0].graph.calls, index.master.graph.calls);
+    core.sandbox.run("elsewhere", &["verify-data", "../data"])?;
     Ok(())
 }

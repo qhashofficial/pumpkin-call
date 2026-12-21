@@ -10,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 
+use crate::calls::{self, CallMap};
 use crate::data::{
     DataError, GraphFile, Index, LogEntry, Master, Release, Tool, graph_path, plain,
 };
@@ -25,9 +26,16 @@ const REPORTS: usize = 40;
 const LOG: usize = 500;
 const LISTED: usize = 30;
 
-/// Updates `data` from the checkout `repo` and returns what it did. Losing much of what the last
-/// run published is an error unless it is accepted.
-pub fn run(store: &Store, repo: &Path, data: &Path, accept_loss: bool) -> Result<String> {
+/// Updates `data` from the checkout `repo` and returns what it did. `mir` is the compiled core of
+/// `HEAD`, for its call map. Losing much of what the last run published is an error unless it is
+/// accepted.
+pub fn run(
+    store: &Store,
+    repo: &Path,
+    data: &Path,
+    mir: Option<&Path>,
+    accept_loss: bool,
+) -> Result<String> {
     let mut done = String::new();
     let head = git(repo, &["rev-parse", "HEAD"])?;
     let previous = match Index::read(data) {
@@ -41,6 +49,14 @@ pub fn run(store: &Store, repo: &Path, data: &Path, accept_loss: bool) -> Result
         file.map(|file| file.open(data)).transpose()
     };
 
+    // A call map stays with its commit, also when that becomes a release.
+    let calls = mir.map(|mir| calls::build(repo, &head, mir)).transpose()?;
+    let mapped = |commit: &str| -> Option<CallMap> {
+        let file = previous.as_ref()?.find(commit)?;
+        file.open_calls(data).ok().flatten()
+    };
+    let calls = calls.or_else(|| mapped(&head));
+
     let mut releases = Vec::new();
     for tag in store::release_tags(repo)?.into_iter().filter(|t| plain(t)) {
         let commit = git(repo, &["rev-parse", &format!("{tag}^{{commit}}")])?;
@@ -52,7 +68,12 @@ pub fn run(store: &Store, repo: &Path, data: &Path, accept_loss: bool) -> Result
             let _ = writeln!(done, "indexed {tag}");
             graph
         };
-        let graph = GraphFile::new(&graph);
+        let mut graph = GraphFile::new(&graph);
+        graph.calls = if commit == head {
+            calls.as_ref().map(|map| map.sha256.clone())
+        } else {
+            mapped(&commit).map(|map| map.sha256)
+        };
         releases.push(Release { tag, graph });
     }
 
@@ -64,17 +85,21 @@ pub fn run(store: &Store, repo: &Path, data: &Path, accept_loss: bool) -> Result
     }
     let graph = known.map_or_else(|| store.built(repo, &head), Ok)?;
     let replaced = previous.as_ref().filter(|_| !accept_loss);
-    gate::check(&graph, &releases, replaced)?;
+    gate::check(&graph, calls.as_ref(), &releases, replaced)?;
     if new {
         graph.save(&graph_path(data, &head))?;
     }
-    let master = GraphFile::new(&graph);
+    if let Some(calls) = calls.as_ref().filter(|_| mir.is_some()) {
+        calls.save(&calls::path(data, &head))?;
+    }
+    let mut master = GraphFile::new(&graph);
+    master.calls = calls.as_ref().map(|map| map.sha256.clone());
     let master = match last {
-        Some(last) if last.graph.sha256 == master.sha256 => last.clone(),
+        Some(last) if last.graph == master => last.clone(),
         _ => Master {
             graph: master,
             indexed_at: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
-            counts: gate::counts(&graph),
+            counts: gate::counts(&graph, calls.as_ref()),
             warnings: graph.warnings.len(),
         },
     };
@@ -235,16 +260,24 @@ fn release_reports(data: &Path, index: &Index, last: Option<&Index>) -> Result<(
     Ok(())
 }
 
-/// Removes the graphs `index` does not name.
+/// Removes the graphs and call maps `index` does not name.
 fn remove_old_graphs(data: &Path, index: &Index) -> Result<()> {
-    let kept: HashSet<PathBuf> = index
-        .versions()
-        .map(|(_, graph)| graph_path(data, &graph.commit))
-        .collect();
-    for entry in fs::read_dir(data.join("graphs"))? {
-        let path = entry?.path();
-        if !kept.contains(&path) {
-            fs::remove_file(path)?;
+    let mut kept = HashSet::new();
+    for (_, graph) in index.versions() {
+        kept.insert(graph_path(data, &graph.commit));
+        if graph.calls.is_some() {
+            kept.insert(calls::path(data, &graph.commit));
+        }
+    }
+    for directory in ["graphs", "calls"].map(|name| data.join(name)) {
+        if !directory.exists() {
+            continue;
+        }
+        for entry in fs::read_dir(directory)? {
+            let path = entry?.path();
+            if !kept.contains(&path) {
+                fs::remove_file(path)?;
+            }
         }
     }
     Ok(())
@@ -256,8 +289,8 @@ fn readme(index: &Index) -> String {
          Written by `pumpkin-codegraph update`. Do not edit by hand.\n\n\
          An unofficial index of the source of [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin), \
          licensed GPL-3.0-only like the source it quotes.\n\n\
-         `graphs/` holds one graph per commit below. `index.json` has the SHA-256 of the JSON \
-         inside each file.\n\n\
+         `graphs/` holds one graph per commit below, and `calls/` the function calls of the \
+         newest one as compiled. `index.json` has the SHA-256 of the JSON inside each file.\n\n\
          | version | commit | date |\n| --- | --- | --- |\n",
     );
     for (name, graph) in index.versions() {

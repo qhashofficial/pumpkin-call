@@ -1,5 +1,5 @@
 //! A directory of published graphs. `index.json` names the commits it covers and the sum of
-//! each graph, `graphs/<commit>.json.gz` holds them.
+//! each graph, `graphs/<commit>.json.gz` holds them and `calls/<commit>.json.gz` the call maps.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -9,6 +9,7 @@ use std::{error, fmt, fs, io, iter};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::calls::{self, CallMap};
 use crate::graph::{Graph, SCHEMA_VERSION};
 
 /// The name of the newest indexed commit.
@@ -69,6 +70,9 @@ pub struct GraphFile {
     pub commit_date: String,
     /// SHA-256 of the JSON inside the file.
     pub sha256: String,
+    /// SHA-256 of the JSON in `calls/<commit>.json.gz`, if this commit has a call map.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calls: Option<String>,
 }
 
 /// Why a data directory or one of its graphs cannot be used.
@@ -82,6 +86,8 @@ pub enum DataError {
     Schema(String),
     /// The graph of a commit is not the one `index.json` names.
     Graph { commit: String, reason: String },
+    /// The same for a call map.
+    Calls { commit: String, reason: String },
 }
 
 impl fmt::Display for DataError {
@@ -96,6 +102,9 @@ impl fmt::Display for DataError {
             ),
             Self::Graph { commit, reason } => {
                 write!(f, "the graph of {commit} is refused: {reason}")
+            }
+            Self::Calls { commit, reason } => {
+                write!(f, "the call map of {commit} is refused: {reason}")
             }
         }
     }
@@ -127,7 +136,8 @@ impl Index {
             if !(plain(name)
                 && plain(&graph.commit_date)
                 && hex(&graph.commit, 40)
-                && hex(&graph.sha256, 64))
+                && hex(&graph.sha256, 64)
+                && graph.calls.iter().all(|sum| hex(sum, 64)))
             {
                 return Err(DataError::Index(format!("bad entry for {name:?}")));
             }
@@ -187,6 +197,7 @@ pub fn verify(dir: &Path) -> Result<Index, DataError> {
     let index = Index::open(dir)?;
     for (_, graph) in index.versions() {
         graph.open(dir)?;
+        graph.open_calls(dir)?;
     }
     Ok(index)
 }
@@ -207,7 +218,28 @@ impl GraphFile {
             commit: graph.meta["commit"].clone(),
             commit_date: graph.meta["commit_date"].clone(),
             sha256: graph.sha256.clone(),
+            calls: None,
         }
+    }
+
+    /// Reads the call map from `dir`, if this commit has one, and checks it like the graph.
+    pub fn open_calls(&self, dir: &Path) -> Result<Option<CallMap>, DataError> {
+        let Some(named) = &self.calls else {
+            return Ok(None);
+        };
+        let refused = |reason| DataError::Calls {
+            commit: self.commit.clone(),
+            reason,
+        };
+        let map = CallMap::load(&calls::path(dir, &self.commit))
+            .map_err(|e| refused(format!("{e:#}")))?;
+        if map.sha256 != *named || map.commit != self.commit {
+            let (found, commit) = (&map.sha256, &map.commit);
+            return Err(refused(format!(
+                "it is of {commit} with SHA-256 {found}, {INDEX} has {named}"
+            )));
+        }
+        Ok(Some(map))
     }
 
     /// Reads the graph from `dir` and checks that it is the one described here.
