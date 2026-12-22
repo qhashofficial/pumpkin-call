@@ -7,7 +7,7 @@ For Ubuntu 24.04 with nginx and certbot. The address stands in one place, `serve
 | `pumpkin-codegraph.socket` | opens the Unix socket nginx talks to |
 | `pumpkin-codegraph.service` | the server: no network, no write access, at most 4 GB and one core |
 | `pumpkin-codegraph-fetch.service`, `.timer` | runs `fetch.sh` every two minutes |
-| `fetch.sh` | downloads the `data` branch, checks every graph, then switches to it |
+| `fetch.sh` | downloads the `data` branch, checks every graph and call map, then switches to it |
 | `nginx.conf` | certificate, rate limits, four addresses, no access log |
 
 ## Install
@@ -60,6 +60,8 @@ sudo systemctl restart pumpkin-codegraph.service
 
 The socket stays open, so requests wait for the new process.
 
+A version with the tool `calls` also serves graphs without a call map. The tool then says that there is none. A call map takes 1.6 MB on the disk and about 35 MB of memory.
+
 If the new version reads another schema, restart later:
 
 1. Install the program, but leave the old process running.
@@ -68,7 +70,7 @@ If the new version reads another schema, restart later:
 
 ## Go back
 
-To an older program:
+To an older program. It ignores the call maps:
 
 ```
 sudo ln -sfn <version> /opt/pumpkin-codegraph/current

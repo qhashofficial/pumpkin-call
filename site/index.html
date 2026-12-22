@@ -23,7 +23,7 @@
 
 <main>
   <h1>A code map of Pumpkin for your coding agent</h1>
-  <p class="lead">Ask where an event fires, which function handles a packet or who reads a config key. The answer names the file and the line.</p>
+  <p class="lead">Ask who calls a function, where an event fires or which function handles a packet. The answer names the file and the line.</p>
 
   <section id="connect" data-if="endpoint">
     <h2>Connect with one address</h2>
@@ -136,7 +136,7 @@
 
   <section id="local">
     <h2>Or run it on your machine</h2>
-    <p>You need git and Rust. It sends your questions nowhere and also knows your uncommitted changes.</p>
+    <p>You need git and Rust. It sends your questions nowhere. All tools but <code>calls</code> also know your uncommitted changes.</p>
     <pre><code>cargo install --locked --git https://github.com/qhashofficial/pumpkin-codegraph
 pumpkin-codegraph fetch
 claude mcp add pumpkin-codegraph -- pumpkin-codegraph mcp</code></pre>
@@ -148,7 +148,7 @@ claude mcp add pumpkin-codegraph -- pumpkin-codegraph mcp</code></pre>
       <li>This is a community project. The maintainers of <a href="https://github.com/Pumpkin-MC/Pumpkin">Pumpkin</a>, the Minecraft server in Rust, don't run or endorse it.</li>
       <li>The server gets the name of a tool and a short text from your agent. It can't read your files.</li>
       <li>It stores no questions and no IP addresses. You can't verify that part, so here is <a href="docs/#safety">what you can check</a>.</li>
-      <li>It parses Pumpkin's source and never runs it, and it posts nothing to Pumpkin.</li>
+      <li>The server runs nothing from Pumpkin and posts nothing to it. GitHub Actions compiles Pumpkin for the call map, which runs its build scripts, in a job without permissions.</li>
     </ul>
   </section>
 </main>

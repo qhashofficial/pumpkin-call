@@ -53,7 +53,8 @@
 }</code></pre>
       <ul>
         <li>It answers about <code>master</code> and the newest releases. The tool <code>refs</code> lists them.</li>
-        <li>Add <code>/nodocs</code> to the address to leave out the comments from Pumpkin's code.</li>
+        <li>When your agent connects, it is told to ask <code>calls</code> before an edit and to check its <code>git diff</code> against the answer.</li>
+        <li>Add <code>/nodocs</code> to the address to leave out the comments and lines of Pumpkin's code.</li>
         <li>If its map of <code>master</code> gets a week behind Pumpkin, it refuses questions about <code>master</code>.</li>
         <li>Each IP address has a rate limit. Above it you get HTTP 429.</li>
       </ul>
@@ -86,6 +87,7 @@ pumpkin-codegraph fetch</code></pre>
       <ul>
         <li><code>ref</code> picks a release. Without it you get <code>master</code>.</li>
         <li>On your machine <code>ref</code> also takes a branch or a commit. In a Pumpkin checkout you get your working tree without it, uncommitted changes included.</li>
+        <li><code>calls</code> answers about <code>master</code>, and about a release only if it was <code>master</code> with a call map. Give it your commit as <code>base</code>, and it says if your code can differ.</li>
       </ul>
       <pre><code>pumpkin-codegraph fires PlayerInteractEvent --ref 0.3.0+26.4-26.70</code></pre>
     </section>
@@ -97,6 +99,7 @@ pumpkin-codegraph fetch</code></pre>
         <thead><tr><th scope="col">Tool</th><th scope="col">Answer</th></tr></thead>
         <tbody>
           <tr><th scope="row"><code>refs</code></th><td>The versions it can answer about</td></tr>
+          <tr><th scope="row"><code>calls</code></th><td>Who calls a function of Pumpkin and what it calls, with the locks the caller holds</td></tr>
           <tr><th scope="row"><code>search</code></th><td>Names that contain a text</td></tr>
           <tr><th scope="row"><code>card</code></th><td>One symbol: its place, signature, comment and connections</td></tr>
           <tr><th scope="row"><code>callers</code></th><td>What points at a symbol, such as the places that fire an event</td></tr>
@@ -113,7 +116,7 @@ pumpkin-codegraph fetch</code></pre>
       <p>In an answer:</p>
       <ul>
         <li>The first line names the version, the commit and the hash of the map.</li>
-        <li>Lines starting with <code>///</code> quote comments from Pumpkin's code. <code>--no-docs</code> hides them.</li>
+        <li>Lines starting with <code>///</code> quote comments from Pumpkin's code. <code>--no-docs</code> hides them, and the lines of code in <code>calls</code>.</li>
         <li>Lines starting with <code>warning:</code> name what the map couldn't read.</li>
       </ul>
     </section>
@@ -121,23 +124,24 @@ pumpkin-codegraph fetch</code></pre>
     <section id="limits">
       <h2>What it can't do</h2>
       <ul>
-        <li>It parses the source and doesn't compile it, so most macro output is missing.</li>
-        <li>It lists connections between packets, events, config, commands and the plugin API. It doesn't list the callers of any function.</li>
+        <li><code>calls</code> covers all crates of the compiled server. It leaves out plugins, macros, tests, derived code, function pointers and <a href="#versions">releases without a call map</a>.</li>
+        <li><code>calls</code> shows no guess as a fact. If a call is only possible, your commit is another one or the map doesn't cover something, the answer says so.</li>
+        <li>The other tools parse the source, so most macro output is missing.</li>
         <li>It shows what is connected. For the reason, read the code it names and test in the game.</li>
       </ul>
-      <p>If an answer is wrong, <a href="https://github.com/qhashofficial/pumpkin-codegraph/issues">open an issue</a>.</p>
+      <p>Every call, event, config key and command comes with its file and line, so you can check it. Something missing? <a href="https://github.com/qhashofficial/pumpkin-codegraph/issues">Open an issue</a>.</p>
     </section>
 
     <section id="safety">
       <h2>Safety</h2>
       <h3>What the server sees</h3>
       <ul>
-        <li>The tool and the text your agent asks for. If that text has names from your private code, the server sees them too.</li>
+        <li>The tool, the text and the commit your agent asks about. If that text has names from your private code, the server sees them too.</li>
         <li>Your IP address, for the rate limit.</li>
       </ul>
       <h3>What it doesn't store</h3>
       <ul>
-        <li>Questions and IP addresses. It only counts calls.</li>
+        <li>Questions and IP addresses. It only counts how often each tool is asked.</li>
       </ul>
       <h3>What this site loads</h3>
       <ul>
@@ -148,14 +152,15 @@ pumpkin-codegraph fetch</code></pre>
       <ul>
         <li>The map matches Pumpkin's code. Build it in a Pumpkin checkout and compare the hash with the one under <a href="../status/">Status</a>:
           <pre><code>pumpkin-codegraph index --commit 0.3.0+26.4-26.70</code></pre></li>
+        <li>The call map comes from compiling Pumpkin on Linux. <a href="https://github.com/qhashofficial/pumpkin-codegraph#check-it-yourself">The commands</a> run Pumpkin's build scripts and macros on your machine. Its hash is in <a href="https://github.com/qhashofficial/pumpkin-codegraph/blob/data/index.json">index.json</a>.</li>
         <li>The server answers like the tool on your machine. Ask both the same question about the same version. The text is identical.</li>
-        <li>The project can't write to Pumpkin's repository. <a href="https://github.com/qhashofficial/pumpkin-codegraph/blob/main/.github/workflows/index.yml">The job that builds the maps</a> has only GitHub's built-in token, which works in this repository.</li>
+        <li>The project can't write to Pumpkin's repository. <a href="https://github.com/qhashofficial/pumpkin-codegraph/blob/main/.github/workflows/index.yml">The jobs that build the maps</a> have only GitHub's built-in token, which works in this repository. In the job that compiles Pumpkin it has no rights.</li>
       </ul>
       <h3>What you can't check</h3>
       <ul>
         <li>That the server runs the published program and stores nothing.</li>
         <li>That it gives you the same answers as everyone else.</li>
-        <li>That no comment in Pumpkin's code reads like an order to your agent. The map quotes comments as they are.</li>
+        <li>That nothing in Pumpkin's code reads like an order to your agent. The map quotes comments and lines of code as they are.</li>
       </ul>
       <p>To avoid the first two, <a href="#install">run it on your machine</a>. The only thing it contacts is GitHub, when you call <code>fetch</code>.</p>
     </section>
