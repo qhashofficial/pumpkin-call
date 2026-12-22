@@ -1,11 +1,11 @@
 [Unit]
 Description=Code map of Pumpkin over MCP
-Requires=pumpkin-codegraph.socket
-After=pumpkin-codegraph.socket
+Requires=pumpkin-callmap.socket
+After=pumpkin-callmap.socket
 StartLimitIntervalSec=0
 
 [Service]
-ExecStart=/opt/pumpkin-codegraph/current/pumpkin-codegraph serve --listen stdin --data /var/lib/pumpkin-codegraph/current --upstream /var/lib/pumpkin-codegraph/pumpkin-master
+ExecStart=/opt/pumpkin-callmap/current/pumpkin-callmap serve --listen stdin --data /var/lib/pumpkin-callmap/current --upstream /var/lib/pumpkin-callmap/pumpkin-master
 # The socket is standard input. The process has no network to open another one in.
 StandardInput=socket
 StandardOutput=journal
@@ -32,7 +32,7 @@ RestrictAddressFamilies=AF_UNIX
 CapabilityBoundingSet=
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadOnlyPaths=/var/lib/pumpkin-codegraph
+ReadOnlyPaths=/var/lib/pumpkin-callmap
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

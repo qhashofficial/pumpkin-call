@@ -61,9 +61,7 @@ fn index_here(root: &Path) -> Result<Graph> {
     graph.finish();
     let version = env!("CARGO_PKG_VERSION");
     graph.meta.insert("schema".into(), SCHEMA_VERSION.into());
-    graph
-        .meta
-        .insert("pumpkin-codegraph".into(), version.into());
+    graph.meta.insert("pumpkin-callmap".into(), version.into());
     Ok(graph)
 }
 

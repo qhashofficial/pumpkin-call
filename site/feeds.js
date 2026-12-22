@@ -1,9 +1,9 @@
 // Fetches the data behind the page: each source at its own pace, and only while somebody looks.
 
-const PUBLISHED = "https://raw.githubusercontent.com/qhashofficial/pumpkin-codegraph";
+const PUBLISHED = "https://raw.githubusercontent.com/qhashofficial/pumpkin-callmap";
 // Without an account GitHub answers 60 requests an hour for each IP address.
 const GITHUB = "https://api.github.com/repos";
-const RUNS = `${GITHUB}/qhashofficial/pumpkin-codegraph/actions`;
+const RUNS = `${GITHUB}/qhashofficial/pumpkin-callmap/actions`;
 const serverStatus = (endpoint) => endpoint.replace(/\/v1$/, "/status.json");
 
 const MINUTE = 60;
@@ -11,7 +11,7 @@ const MINUTE = 60;
 const RESERVE = 20;
 // What the browser remembers, so that a reload costs no request.
 const REMEMBERED = ["commits", "runs", "jobs"];
-const KEY = "pumpkin-codegraph";
+const KEY = "pumpkin-callmap";
 
 const seconds = () => Date.now() / 1000;
 

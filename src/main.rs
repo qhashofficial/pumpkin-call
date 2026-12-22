@@ -61,7 +61,7 @@ fn cli() -> Command {
         let command = Command::new(tool.name).about(tool.title);
         answering(command.long_about(tool.description).args(args))
     });
-    Command::new("pumpkin-codegraph")
+    Command::new("pumpkin-callmap")
         .version(env!("CARGO_PKG_VERSION"))
         .about("Unofficial code map of the Pumpkin Minecraft server")
         .subcommand_required(true)
@@ -168,14 +168,14 @@ fn main() -> ExitCode {
     }
 }
 
-/// `pumpkin-codegraph` in `$XDG_CACHE_HOME` or `~/.cache`.
+/// `pumpkin-callmap` in `$XDG_CACHE_HOME` or `~/.cache`.
 fn cache() -> Result<PathBuf> {
     let xdg = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from);
     let base = xdg
         .filter(|dir| dir.is_absolute())
         .or_else(|| Some(std::env::home_dir()?.join(".cache")))
         .context("there is no home directory for the cache")?;
-    Ok(base.join("pumpkin-codegraph"))
+    Ok(base.join("pumpkin-callmap"))
 }
 
 /// Runs one command in `dir` and returns what it prints.

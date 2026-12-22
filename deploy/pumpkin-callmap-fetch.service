@@ -5,11 +5,11 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/opt/pumpkin-codegraph/current/fetch.sh
+ExecStart=/opt/pumpkin-callmap/current/fetch.sh
 TimeoutStartSec=5min
-User=pumpkin-codegraph
+User=pumpkin-callmap
 # The one place it can write to.
-StateDirectory=pumpkin-codegraph
+StateDirectory=pumpkin-callmap
 
 MemoryMax=512M
 MemorySwapMax=0

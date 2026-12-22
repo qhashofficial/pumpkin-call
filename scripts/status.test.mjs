@@ -50,7 +50,7 @@ test("each situation has its own headline and marks its step", () => {
     [runningIn(["Build the graphs", "in_progress"]), "Everything works", "ok busy off ok ok ok"],
     [runningIn(["Build the graphs", "completed"], ["Publish the graphs", "in_progress"]), "Everything works", "ok ok ok busy ok ok"],
     [failedAt("Update it"), "A new map failed its checks", "ok ok bad ok ok ok"],
-    [failedAt("Build pumpkin-codegraph"), "The last build failed", "ok bad ok ok ok ok"],
+    [failedAt("Build pumpkin-callmap"), "The last build failed", "ok bad ok ok ok ok"],
     [{ runs: [run({ started_at: iso(now - 9 * HOUR) })] }, "GitHub has stopped building", "ok warn ok ok ok ok"],
     [{ commits: [commit(newer, HOUR), commit(mapped, 5 * HOUR)] }, "Everything works", "ok ok ok ok ok ok"],
     [late, "The map is behind Pumpkin", "ok ok ok warn ok ok"],

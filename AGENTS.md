@@ -1,4 +1,4 @@
-# Working on pumpkin-codegraph
+# Working on pumpkin-callmap
 
 ## Layout
 
@@ -46,16 +46,16 @@ node --test scripts/*.mjs
 
 Write the test first and watch it fail. Then try the change on a real clone of Pumpkin and add the result to `docs/test-results.md`.
 
-After a change to `src/serve.rs`, `src/endpoint.rs` or a tool, start `pumpkin-codegraph serve --data <dir>` and run `DATA=<dir> scripts/verify.sh http://127.0.0.1:8787/v1`.
+After a change to `src/serve.rs`, `src/endpoint.rs` or a tool, start `pumpkin-callmap serve --data <dir>` and run `DATA=<dir> scripts/verify.sh http://127.0.0.1:8787/v1`.
 
 ## Rules
 
-- Raise `SCHEMA_VERSION` in `src/graph.rs` when the same source gives another graph. Without that, `pumpkin-codegraph update` refuses to publish. Raise `SCHEMA` in `src/calls/mod.rs` when the same MIR gives another call map. Nothing checks that one.
+- Raise `SCHEMA_VERSION` in `src/graph.rs` when the same source gives another graph. Without that, `pumpkin-callmap update` refuses to publish. Raise `SCHEMA` in `src/calls/mod.rs` when the same MIR gives another call map. Nothing checks that one.
 - Clean every text from Pumpkin with `src/sanitize.rs` before it enters a graph or a call map. Check every path and version name from a caller before git or the file system gets it.
-- Add no HTTP client and no TLS library. pumpkin-codegraph runs `git` for its one download, and nginx does the TLS of the server.
+- Add no HTTP client and no TLS library. pumpkin-callmap runs `git` for its one download, and nginx does the TLS of the server.
 - The server writes no query and no address of a client anywhere, not to its log either.
 - Fields of `/status.json` and names of tools and arguments don't change. Others read them.
-- pumpkin-codegraph runs no code from Pumpkin: it reads the sources and the MIR as text. Compiling the MIR runs Pumpkin's build scripts and macros, so on GitHub Actions that happens only in a job of its own without permissions.
+- pumpkin-callmap runs no code from Pumpkin: it reads the sources and the MIR as text. Compiling the MIR runs Pumpkin's build scripts and macros, so on GitHub Actions that happens only in a job of its own without permissions.
 - Never write to Pumpkin's repository: no issues, comments or pull requests.
 - Give each file one job and keep it under 800 lines.
 - Name commits `type(scope): short lowercase description` and add one sentence on what changed.
@@ -70,9 +70,9 @@ GitHub's API answers 60 requests an hour for each visitor, so a page asks it for
 
 ## Publishing graphs
 
-`index.json` on the `data` branch names the commit of each version and the SHA-256 of its files: `graphs/<commit>.json.gz`, and `calls/<commit>.json.gz` in the optional field `calls`. The call map comes from the MIR of the server's crates. `scripts/mir.sh` writes it, and `pumpkin-codegraph update --mir <commit>` reads it.
+`index.json` on the `data` branch names the commit of each version and the SHA-256 of its files: `graphs/<commit>.json.gz`, and `calls/<commit>.json.gz` in the optional field `calls`. The call map comes from the MIR of the server's crates. `scripts/mir.sh` writes it, and `pumpkin-callmap update --mir <commit>` reads it.
 
-`.github/workflows/index.yml` compares Pumpkin's `master`, its release tags and the newest commit here with `index.json` on the `data` branch. If one of them is new, one job compiles Pumpkin, the next runs `pumpkin-codegraph update` with the MIR, and the last replaces the branch with one new commit. The schedule works in a public repository only. You can start a run by hand at any time.
+`.github/workflows/index.yml` compares Pumpkin's `master`, its release tags and the newest commit here with `index.json` on the `data` branch. If one of them is new, one job compiles Pumpkin, the next runs `pumpkin-callmap update` with the MIR, and the last replaces the branch with one new commit. The schedule works in a public repository only. You can start a run by hand at any time.
 
 Only `master` gets a new call map. A release has one if its commit was `master` with one. A graph and its call map are published together: an update without a call map is refused if the last one had it, and so is one that lost more than a fifth of its functions or calls.
 

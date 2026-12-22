@@ -1,4 +1,4 @@
-# pumpkin-codegraph
+# pumpkin-callmap
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/way-dark.svg">
@@ -33,27 +33,27 @@ Calls in 4 places: 4 certain, 0 possible
 No account, nothing to install. In Claude Code:
 
 ```
-claude mcp add --transport http pumpkin-codegraph https://pumpkin-codegraph.duckdns.org/v1
+claude mcp add --transport http pumpkin-callmap https://pumpkin-callmap.duckdns.org/v1
 ```
 
-- Codex: `codex mcp add pumpkin-codegraph --url https://pumpkin-codegraph.duckdns.org/v1`
-- Other clients: `https://pumpkin-codegraph.duckdns.org/v1` over HTTP
+- Codex: `codex mcp add pumpkin-callmap --url https://pumpkin-callmap.duckdns.org/v1`
+- Other clients: `https://pumpkin-callmap.duckdns.org/v1` over HTTP
 
 It knows `master` and every release, and stores no questions and no IP addresses. When your agent connects, the server tells it to ask `calls` before it edits a function and to check its `git diff` against the answer.
 
-[Status](https://qhashofficial.github.io/pumpkin-codegraph/status/) and [docs](https://qhashofficial.github.io/pumpkin-codegraph/docs/), live:
+[Status](https://qhashofficial.github.io/pumpkin-callmap/status/) and [docs](https://qhashofficial.github.io/pumpkin-callmap/docs/), live:
 
 ## Run it on your machine
 
 Needs git and Rust 1.99.
 
 ```
-cargo install --locked --git https://github.com/qhashofficial/pumpkin-codegraph
-pumpkin-codegraph fetch
-pumpkin-codegraph calls BoneMealItem::grow_crop
+cargo install --locked --git https://github.com/qhashofficial/pumpkin-callmap
+pumpkin-callmap fetch
+pumpkin-callmap calls BoneMealItem::grow_crop
 ```
 
-- MCP: `claude mcp add pumpkin-codegraph -- pumpkin-codegraph mcp`, or `codex mcp add` with the same arguments
+- MCP: `claude mcp add pumpkin-callmap -- pumpkin-callmap mcp`, or `codex mcp add` with the same arguments
 - Your own server: [deploy/](deploy/README.md)
 - In a Pumpkin checkout it reads your working tree, uncommitted changes included. Only `calls` answers about `master` there. With `--base` and your commit it says if the code can differ.
 - `--ref` picks a release, a branch or a commit, and `--help` lists all commands.
@@ -66,12 +66,12 @@ pumpkin-codegraph calls BoneMealItem::grow_crop
 - It shows what is connected. For the reason, read the code it names and test in the game.
 - Lines starting with `///` are comments from Pumpkin's code. `--no-docs` hides them, and the lines of code in `calls`.
 
-Every call, event, config key and command comes with its file and line, so you can check it. Something missing? [Open an issue](https://github.com/qhashofficial/pumpkin-codegraph/issues).
+Every call, event, config key and command comes with its file and line, so you can check it. Something missing? [Open an issue](https://github.com/qhashofficial/pumpkin-callmap/issues).
 
 ## Check it yourself
 
 - The program and the server run nothing from Pumpkin and have no HTTP client. `fetch` is a `git clone`.
-- [GitHub Actions](.github/workflows/index.yml) builds the maps. The same commit gives the same SHA-256 on your machine: `pumpkin-codegraph index --commit <commit>`.
+- [GitHub Actions](.github/workflows/index.yml) builds the maps. The same commit gives the same SHA-256 on your machine: `pumpkin-callmap index --commit <commit>`.
 - The call map behind `calls` needs a compile of Pumpkin, which runs its build scripts and macros and downloads Minecraft's server from Mojang. GitHub Actions does that in a job of its own without permissions.
 
 To build the call map yourself, with a Pumpkin checkout without changes in `../Pumpkin`:
@@ -79,8 +79,8 @@ To build the call map yourself, with a Pumpkin checkout without changes in `../P
 ```
 scripts/mir.sh ../Pumpkin ../mir
 cd ../Pumpkin
-pumpkin-codegraph update ../map --mir ../mir/$(git rev-parse HEAD)
-pumpkin-codegraph calls BoneMealItem::grow_crop --data ../map
+pumpkin-callmap update ../map --mir ../mir/$(git rev-parse HEAD)
+pumpkin-callmap calls BoneMealItem::grow_crop --data ../map
 ```
 
 The script runs `cargo check` and leaves about 4 GB in `../mir`. The map of the same commit had the same SHA-256 on Linux and on macOS, and the first line of the answer shows how it begins.

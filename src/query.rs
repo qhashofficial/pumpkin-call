@@ -90,9 +90,9 @@ fn header(spec: &str, g: &Graph) -> String {
         "" => "working tree".to_string(),
         commit => format!("{commit:.12} · committed {:.10}", meta("commit_date")),
     };
-    let (sum, tool) = (&g.sha256, meta("pumpkin-codegraph"));
+    let (sum, tool) = (&g.sha256, meta("pumpkin-callmap"));
     format!(
-        "pumpkin {spec} @ {commit} · graph sha256:{sum:.16} · built by pumpkin-codegraph {tool}\n"
+        "pumpkin {spec} @ {commit} · graph sha256:{sum:.16} · built by pumpkin-callmap {tool}\n"
     )
 }
 
@@ -569,7 +569,7 @@ mod tests {
     use super::*;
     use crate::tests::Sandbox;
 
-    /// The sum `pumpkin-codegraph index` prints for `HEAD`.
+    /// The sum `pumpkin-callmap index` prints for `HEAD`.
     fn sum(sandbox: &Sandbox) -> Result<String> {
         let printed = sandbox.run("pumpkin", &["index", "--commit", "HEAD"])?;
         Ok(printed.chars().take(16).collect())
@@ -650,7 +650,7 @@ mod tests {
         let date = sandbox.git(&["log", "-1", "--format=%cs"])?;
         let header = |name: &str| -> Result<String> {
             Ok(format!(
-                "pumpkin {name} @ {commit} · committed {date} · graph sha256:{} · built by pumpkin-codegraph {}\n",
+                "pumpkin {name} @ {commit} · committed {date} · graph sha256:{} · built by pumpkin-callmap {}\n",
                 sum(&sandbox)?,
                 env!("CARGO_PKG_VERSION")
             ))

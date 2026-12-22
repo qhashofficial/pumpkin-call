@@ -116,7 +116,7 @@ impl Store {
     fn nothing(&self) -> Error {
         let missing = DataError::Missing(self.data.clone());
         anyhow!(
-            "{missing}: run `pumpkin-codegraph fetch`, or start pumpkin-codegraph in a Pumpkin checkout"
+            "{missing}: run `pumpkin-callmap fetch`, or start pumpkin-callmap in a Pumpkin checkout"
         )
     }
 
@@ -213,7 +213,7 @@ impl Graphs for Store {
 /// The error for a name that is none of the `known` ones.
 pub fn unknown(spec: &str, known: &[String]) -> Error {
     let known = known.join(", ");
-    anyhow!("`{spec}` is not a version pumpkin-codegraph has here: {known}")
+    anyhow!("`{spec}` is not a version pumpkin-callmap has here: {known}")
 }
 
 /// The release tags of Pumpkin in `repo`, oldest first. What `git tag` prints depends on the
@@ -489,7 +489,7 @@ mod tests {
         let ask = ["fires", "PlayerInteractEvent"];
         for command in [&ask[..], &["refs"]] {
             let error = sandbox.fail("elsewhere", command)?;
-            assert!(error.contains("run `pumpkin-codegraph fetch`"), "{error}");
+            assert!(error.contains("run `pumpkin-callmap fetch`"), "{error}");
         }
 
         let release = sandbox.git(&["rev-parse", "HEAD"])?;
@@ -520,7 +520,7 @@ mod tests {
             )?;
             assert_eq!(
                 error,
-                format!("`{unknown}` is not a version pumpkin-codegraph has here: master, 1.0.0")
+                format!("`{unknown}` is not a version pumpkin-callmap has here: master, 1.0.0")
             );
         }
         Ok(())
@@ -537,7 +537,7 @@ mod tests {
         let error = sandbox.fail("elsewhere", &["refs", "--data", "../data"])?;
         assert!(error.contains("have schema 1"), "{error}");
         assert!(
-            error.ends_with("update pumpkin-codegraph or run `pumpkin-codegraph fetch` again"),
+            error.ends_with("update pumpkin-callmap or run `pumpkin-callmap fetch` again"),
             "{error}"
         );
         Ok(())
@@ -574,7 +574,7 @@ mod tests {
         assert!(refs.starts_with("local  the working tree"), "{refs}");
         assert_eq!(
             sandbox.fail("pumpkin", &[&ask[..], &["--ref", "nope"]].concat())?,
-            "`nope` is not a version pumpkin-codegraph has here: local, master"
+            "`nope` is not a version pumpkin-callmap has here: local, master"
         );
         assert!(
             refs.contains(&format!("master  {}  ", &first[..12])),

@@ -157,11 +157,11 @@ mod tests {
             (json!({}), "`fires` needs `query`"),
             (
                 json!({ "query": "x", "ref": "nope" }),
-                "`nope` is not a version pumpkin-codegraph has here: local, master",
+                "`nope` is not a version pumpkin-callmap has here: local, master",
             ),
             (
                 json!({ "query": "x", "ref": "--output=x" }),
-                "`--output=x` is not a version pumpkin-codegraph has here: local, master",
+                "`--output=x` is not a version pumpkin-callmap has here: local, master",
             ),
         ] {
             let reply = call("fires", arguments)?;
@@ -194,7 +194,7 @@ mod tests {
                 json!({
                     "protocolVersion": answered,
                     "capabilities": { "tools": {} },
-                    "serverInfo": { "name": "pumpkin-codegraph", "version": env!("CARGO_PKG_VERSION") },
+                    "serverInfo": { "name": "pumpkin-callmap", "version": env!("CARGO_PKG_VERSION") },
                     "instructions": INSTRUCTIONS,
                 })
             );

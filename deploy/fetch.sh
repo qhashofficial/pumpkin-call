@@ -2,9 +2,9 @@
 # Puts the newest published graphs where the server looks for them.
 set -euo pipefail
 
-data=${DATA_REPOSITORY:-https://github.com/qhashofficial/pumpkin-codegraph}
+data=${DATA_REPOSITORY:-https://github.com/qhashofficial/pumpkin-callmap}
 pumpkin=https://github.com/Pumpkin-MC/Pumpkin
-tool=$(dirname "$(readlink -f "$0")")/pumpkin-codegraph
+tool=$(dirname "$(readlink -f "$0")")/pumpkin-callmap
 export GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
 
 cd "$STATE_DIRECTORY"
