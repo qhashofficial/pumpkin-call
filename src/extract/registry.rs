@@ -231,14 +231,15 @@ fn entities(src: &Source, defs: &Defs, g: &mut Graph) -> HashMap<String, Vec<Str
             }
         }
     }
-    /// Spawn rules that name a mob explicitly.
-    struct S(Vec<(String, String, u32)>);
+    /// Spawn rules that name a mob explicitly: the mob, the function, whether it is a test, line.
+    struct S(Vec<(String, String, bool, u32)>);
     impl Hooks for S {
         fn path(&mut self, _f: &SourceFile, ctx: &Ctx, p: &syn::Path) {
             let mut t = EntityTypes::default();
             t.visit_path(p);
             if let (Some(name), Some(k)) = (t.0.into_iter().next(), &ctx.fn_key) {
-                self.0.push((name, k.clone(), source::line(p.span())));
+                self.0
+                    .push((name, k.clone(), ctx.test, source::line(p.span())));
             }
         }
     }
@@ -264,14 +265,18 @@ fn entities(src: &Source, defs: &Defs, g: &mut Graph) -> HashMap<String, Vec<Str
             g.add_edge(Edge::new(&key, &reg, "registered_in", &f.path, line));
         }
     }
-    for f in src.find("world/natural_spawner.rs") {
+    for f in src.find("natural_spawner.rs") {
         let mut s = S(Vec::new());
         source::walk(f, &mut s);
-        for (name, fn_key, line) in s.0 {
+        for (name, fn_key, test, line) in s.0 {
             let key = format!("entity:{name}");
             if g.node(&key).is_some() {
                 let fk = defs.fn_node(g, &fn_key);
-                g.add_edge(Edge::new(&key, &fk, "spawn_rule", &f.path, line));
+                let mut edge = Edge::new(&key, &fk, "spawn_rule", &f.path, line);
+                if test {
+                    edge = edge.with("test", true);
+                }
+                g.add_edge(edge);
             }
         }
     }

@@ -276,9 +276,9 @@ pub fn unpack(repo: &Path, commit: &str, dir: &Path) -> Result<()> {
         .stdout(Stdio::piped())
         .spawn()
         .context("running git")?;
+    // Without `-f` some versions of tar read a tape drive.
     let unpacked = Command::new("tar")
-        .arg("-x")
-        .arg("-C")
+        .args(["-x", "-f", "-", "-C"])
         .arg(dir)
         .stdin(archive.stdout.take().context("no output from git")?)
         .status()

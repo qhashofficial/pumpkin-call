@@ -572,6 +572,33 @@ fn block_entities_are_read_from_a_table_and_from_a_match() -> Result<()> {
 }
 
 #[test]
+fn spawn_rules_are_read_wherever_the_spawner_is() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    fixture(dir.path())?;
+    let world = dir.path().join("crates/pumpkin-core/src/world");
+    let moved = world.join("spawner/natural_spawner.rs");
+    fs::create_dir(world.join("spawner"))?;
+    let rules = fs::read_to_string(world.join("natural_spawner.rs"))?;
+    let tests = "#[cfg(test)]
+mod tests {
+    fn cows_spawn_on_grass() { spawn(&EntityType::COW) }
+}
+";
+    fs::write(&moved, rules + tests)?;
+    fs::remove_file(world.join("natural_spawner.rs"))?;
+    let g = extract::index(dir.path())?;
+    let mut rules: Vec<_> = g
+        .edges
+        .iter()
+        .filter(|e| e.kind == "spawn_rule")
+        .map(|e| (e.src.as_str(), e.data.get("test").is_some()))
+        .collect();
+    rules.sort_unstable();
+    assert_eq!(rules, [("entity:COW", true), ("entity:OCELOT", false)]);
+    Ok(())
+}
+
+#[test]
 fn a_comment_is_quoted_line_by_line() -> Result<()> {
     let sandbox = Sandbox::new()?;
     fs::write(

@@ -76,9 +76,12 @@ impl Source {
         })
     }
 
-    /// Files of the crate whose `src/` holds `src_rel` (for example `net/java/mod.rs`).
-    pub fn find(&self, src_rel: &str) -> impl Iterator<Item = &SourceFile> {
-        self.files.iter().filter(move |f| f.src_rel == src_rel)
+    /// Files whose path ends with `tail`, a file name with none or some of its folders. Pumpkin
+    /// moves its files around.
+    pub fn find(&self, tail: &str) -> impl Iterator<Item = &SourceFile> {
+        self.files
+            .iter()
+            .filter(move |f| Path::new(&f.src_rel).ends_with(tail))
     }
 }
 
