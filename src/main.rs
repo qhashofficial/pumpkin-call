@@ -112,8 +112,9 @@ fn cli() -> Command {
                         .action(ArgAction::SetTrue)
                         .help("Publish even if much of what the last run published is gone."),
                 )
-                .arg(Arg::new("mir").long("mir").value_name("FILE").help(
-                    "Build the call map of HEAD from the MIR of pumpkin-core, <commit>.mir.",
+                .arg(Arg::new("mir").long("mir").value_name("DIR").help(
+                    "Build the call map of HEAD from <commit>, a directory with the MIR of each \
+                     crate of the server, <crate>.mir.",
                 )),
         )
 }

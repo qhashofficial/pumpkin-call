@@ -1,10 +1,13 @@
-//! The call map: which function of Pumpkin's core calls which, as the compiler resolved it for
+//! The call map: which function of Pumpkin's server calls which, as the compiler resolved it for
 //! one commit. It is built once and then only read.
 
 mod answer;
+mod crates;
+mod lines;
 mod link;
 mod mir;
 mod names;
+mod source;
 #[cfg(test)]
 mod tests;
 
@@ -26,9 +29,7 @@ use crate::store::{git, unpack};
 pub use answer::answer;
 
 /// Bumped when the format or the meaning of a map changes.
-const SCHEMA: &str = "1";
-/// The one crate a map covers.
-const CRATE: &str = "pumpkin-core";
+const SCHEMA: &str = "2";
 /// The most bytes of JSON a map may hold.
 const MAX_JSON: u64 = 100_000_000;
 
@@ -37,12 +38,14 @@ pub struct CallMap {
     schema: String,
     pub commit: String,
     commit_date: String,
-    /// What git calls the content of the crate, which is the same in all commits that did not
+    /// What git calls the content of `crates`, which is the same in all commits that did not
     /// change it.
     tree: String,
+    /// The crates it covers, by their directories.
+    crates: Vec<String>,
     pub definitions: Vec<Definition>,
     pub sites: Vec<Site>,
-    /// The source files of the crate.
+    /// The source files of the crates.
     files: Vec<String>,
     /// SHA-256 of the map as JSON.
     #[serde(skip)]
@@ -62,7 +65,7 @@ pub struct Definition {
     file: String,
     line: u32,
     end: u32,
-    /// Calls in it that go to the core or through a pointer, but to no known function: the line
+    /// Calls in it that go to one of the crates or through a pointer, but to no known function: the line
     /// and the name.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     unresolved: BTreeSet<(u32, String)>,
@@ -89,24 +92,44 @@ pub struct Site {
     task: bool,
 }
 
-/// Builds the map of `commit` of `repo` from the MIR of its core. MIR does not say which commit
-/// it is of, so the name of its file has to: `<commit>.mir`.
+/// Builds the map of `commit` of `repo` from the MIR of its crates, one `<crate>.mir` for each. MIR
+/// does not say which commit it is of, so the name of its directory has to.
 pub fn build(repo: &Path, commit: &str, mir: &Path) -> Result<CallMap> {
-    if mir.file_name() != Some(OsStr::new(&format!("{commit}.mir"))) {
+    if mir.file_name() != Some(OsStr::new(commit)) {
         bail!("{} is not the MIR of {commit}", mir.display());
     }
-    let mir = File::open(mir).with_context(|| format!("opening {}", mir.display()))?;
-    let directory = format!("crates/{CRATE}");
-    let functions = mir::read(BufReader::new(mir))?;
-    let list = ["ls-tree", "-r", "--name-only", commit, "--", &directory];
-    let list = git(repo, &list)?;
-    let files = list
-        .lines()
-        .filter(|file| file.strip_suffix(".rs").is_some());
-    let files: Vec<String> = files.map(str::to_string).collect();
+    let entries = fs::read_dir(mir).with_context(|| format!("opening {}", mir.display()))?;
+    let paths: Vec<PathBuf> = entries
+        .map(|entry| Ok(entry?.path()))
+        .collect::<Result<_>>()?;
+    let mir = paths
+        .iter()
+        .filter(|path| path.extension() == Some(OsStr::new("mir")));
+    let mut mir: Vec<&PathBuf> = mir.collect();
+    mir.sort();
+    let (mut crates, mut files, mut functions) = (Vec::new(), Vec::new(), Vec::new());
+    for path in mir {
+        let name = path.file_stem().and_then(OsStr::to_str).unwrap_or("");
+        let directory = format!("crates/{name}/");
+        let list = ["ls-tree", "-r", "--name-only", commit, "--", &directory];
+        let list = git(repo, &list)?;
+        let sources = list
+            .lines()
+            .filter(|file| file.strip_suffix(".rs").is_some());
+        let before = files.len();
+        files.extend(sources.map(str::to_string));
+        if files.len() == before {
+            bail!("{commit} has no crate {name}");
+        }
+        let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
+        let of = name.replace('-', "_");
+        let read = mir::read(&of, BufReader::new(file));
+        functions.extend(read.with_context(|| format!("reading {}", path.display()))?);
+        crates.push(name.to_string());
+    }
     let sources = tempfile::tempdir()?;
     unpack(repo, commit, sources.path())?;
-    let sources = link::Sources::new(sources.path());
+    let sources = source::Sources::new(sources.path());
     let (definitions, sites) = link::link(&functions, &sources, &files)?;
     if sites.is_empty() {
         bail!("the MIR has no calls");
@@ -115,7 +138,8 @@ pub fn build(repo: &Path, commit: &str, mir: &Path) -> Result<CallMap> {
         schema: SCHEMA.into(),
         commit: commit.into(),
         commit_date: git(repo, &["log", "-1", "--format=%cs", commit])?,
-        tree: git(repo, &["rev-parse", &format!("{commit}:{directory}")])?,
+        tree: git(repo, &["rev-parse", &format!("{commit}:crates")])?,
+        crates,
         definitions,
         sites,
         files,

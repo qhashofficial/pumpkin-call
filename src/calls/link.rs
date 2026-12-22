@@ -1,17 +1,15 @@
 //! Turns the functions of the MIR into definitions and calls between them, with their places in
 //! the source.
 
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::rc::Rc;
 
 use anyhow::Result;
-use regex::Regex;
 
-use super::mir::{Call, Closure, Function, Span};
+use super::crates::{Crates, split};
+use super::lines::{place, range};
+use super::mir::{Call, Closure, Function};
 use super::names::{self, Callee, Header, last, parameter, parts, plain, type_name};
+use super::source::{Declared, Sources, test};
 use super::{Definition, Site};
 use crate::sanitize::{cut, line as clean};
 
@@ -37,136 +35,20 @@ const SPAWN: [&str; 6] = [
     "spawn_fifo",
 ];
 
+/// Traits of the standard library that do with references what they do with what those are of.
+const THROUGH: [&str; 4] = ["PartialEq", "PartialOrd", "Ord", "Hash"];
+
+/// The function that one of the standard library calls in an `impl` without that one.
+fn behind(of_trait: &str, function: &str) -> Option<&'static str> {
+    match (of_trait, function) {
+        ("PartialEq", "ne") => Some("eq"),
+        ("PartialOrd", "lt" | "le" | "gt" | "ge") => Some("partial_cmp"),
+        _ => None,
+    }
+}
+
 fn standard(name: &str) -> bool {
     STANDARD.contains(&format!(" {name} "))
-}
-
-/// The files the MIR is about.
-pub struct Sources {
-    root: PathBuf,
-    read: RefCell<HashMap<String, Rc<Vec<String>>>>,
-}
-
-impl Sources {
-    pub fn new(root: &Path) -> Self {
-        Self {
-            root: root.canonicalize().unwrap_or_default(),
-            read: RefCell::default(),
-        }
-    }
-
-    /// The lines of a file of the repository, none if there is no such file.
-    fn lines(&self, file: &str) -> Rc<Vec<String>> {
-        if let Some(lines) = self.read.borrow().get(file) {
-            return Rc::clone(lines);
-        }
-        // Everything else is the source of a dependency, which is not the same everywhere. A `..`
-        // or a link must not lead out of the repository.
-        let path = self.root.join(file).canonicalize().ok();
-        let path = path.filter(|p| file.starts_with("crates/") && p.starts_with(&self.root));
-        let bytes = path
-            .and_then(|path| fs::read(path).ok())
-            .unwrap_or_default();
-        let text = String::from_utf8_lossy(&bytes);
-        let lines = Rc::new(text.lines().map(str::to_string).collect());
-        self.read
-            .borrow_mut()
-            .insert(file.to_string(), Rc::clone(&lines));
-        lines
-    }
-
-    /// The `impl` that starts at `line` and `column`. Derived code has none.
-    fn header(&self, file: &str, line: u32, column: usize) -> Option<Header> {
-        let lines = self.lines(file);
-        let from = (line as usize).saturating_sub(1).min(lines.len());
-        let to = (from + 8).min(lines.len());
-        let text = lines[from..to].join(" ");
-        Header::new(text.get(column.checked_sub(1)?..)?)
-    }
-}
-
-/// What the source of the crate declares, for the names in the MIR that say too little.
-struct Declared {
-    traits: HashSet<String>,
-    types: HashSet<String>,
-    /// Names with a bound that are no types, so those of parameters.
-    bound: HashSet<String>,
-    /// Other names of types and traits: those of one file, and with no file those for all.
-    aliases: HashMap<(String, String), String>,
-    /// Where an `impl` starts.
-    impls: Vec<(String, u32, usize)>,
-    word: Regex,
-}
-
-impl Declared {
-    fn new(sources: &Sources, files: &[String]) -> Result<Self> {
-        let public = r"(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?";
-        let item = Regex::new(&format!(r"{public}(struct|enum|union|trait)\s+(\w+)"))?;
-        let alias = Regex::new(r"(?m)^(?:pub(?:\([^)]*\))?\s+)?type\s+(\w+)\s*=\s*([^;]+);")?;
-        let import = Regex::new(&format!(r"{public}use\s+[^;]+;"))?;
-        let renamed = Regex::new(r"(\w+)\s+as\s+(\w+)")?;
-        let bound = Regex::new(r"\b([A-Z]\w*)\s*:\s*[\w?'$]")?;
-        let implementation = Regex::new(r"^\s*((?:unsafe\s+)?impl\b)")?;
-        let mut declared = Self {
-            traits: HashSet::new(),
-            types: HashSet::new(),
-            bound: HashSet::new(),
-            aliases: HashMap::new(),
-            impls: Vec::new(),
-            word: Regex::new(r"\w+")?,
-        };
-        for file in files.iter().filter(|file| !test(file)) {
-            let lines = sources.lines(file);
-            let text = lines.join("\n");
-            for found in item.captures_iter(&text) {
-                let names = if &found[1] == "trait" {
-                    &mut declared.traits
-                } else {
-                    &mut declared.types
-                };
-                names.insert(found[2].to_string());
-            }
-            let names = bound.captures_iter(&text).map(|c| c[1].to_string());
-            declared.bound.extend(names);
-            let imports = import.find_iter(&text).map(|i| i.as_str());
-            let names = imports.flat_map(|i| renamed.captures_iter(i));
-            let names = names.map(|c| (c[2].to_string(), c[1].to_string()));
-            for (name, of) in names {
-                declared.aliases.insert((file.clone(), name), of);
-            }
-            for found in alias.captures_iter(&text) {
-                let (name, of) = (found[1].to_string(), found[2].to_string());
-                let all = (String::new(), name.clone());
-                declared.aliases.insert(all, of.clone());
-                declared.aliases.insert((file.clone(), name), of);
-            }
-            for (number, line) in (1..).zip(lines.iter()) {
-                if let Some(start) = implementation.captures(line).and_then(|c| c.get(1)) {
-                    let place = (file.clone(), number, start.start() + 1);
-                    declared.impls.push(place);
-                }
-            }
-        }
-        let types = &declared.types;
-        declared.bound.retain(|name| !types.contains(name));
-        Ok(declared)
-    }
-
-    /// `text` with the real names of what `file` calls differently.
-    fn real(&self, file: &str, text: &str) -> String {
-        let real = |name: &str| {
-            let of = |file: &str| self.aliases.get(&(file.to_string(), name.to_string()));
-            let all = || of("").filter(|_| !self.types.contains(name));
-            of(file)
-                .or_else(all)
-                .map_or(name, String::as_str)
-                .to_string()
-        };
-        let text = self
-            .word
-            .replace_all(text, |c: &regex::Captures| real(&c[0]));
-        text.into_owned()
-    }
 }
 
 /// `<impl at file:line:column: line:column>` in a name: the text before and after it, and the
@@ -180,8 +62,10 @@ fn implementation(name: &str) -> Option<(&str, &str, &str, u32, usize)> {
     Some((before, after, file, line, column))
 }
 
-/// An `impl` of the core.
+/// An `impl` of one of the crates.
 struct Block {
+    /// The crate it is in.
+    of: usize,
     header: Header,
     /// The functions of each name, several if a macro writes it for several types.
     functions: HashMap<String, Vec<usize>>,
@@ -194,7 +78,7 @@ struct Block {
 struct Targets {
     to: BTreeSet<usize>,
     certain: bool,
-    /// Whether it is the core's even if nothing was found.
+    /// Whether it is in one of the crates even if nothing was found.
     own: bool,
 }
 
@@ -203,9 +87,8 @@ struct Links<'a> {
     numbers: HashMap<&'a str, Vec<usize>>,
     /// Names as a reader of the source writes them.
     pretty: Vec<String>,
-    /// The functions that a derive wrote, and their names.
+    /// The functions that a derive wrote.
     derived: HashSet<usize>,
-    derived_names: HashSet<String>,
     blocks: Vec<Block>,
     /// The blocks of each trait, and the block of each function.
     traits: HashMap<String, Vec<usize>>,
@@ -213,17 +96,47 @@ struct Links<'a> {
     /// The functions of types, of modules and of the traits themselves, with the path of what
     /// they are in.
     own: HashMap<(String, String), Vec<(usize, String)>>,
+    /// Those of modules only.
+    free: HashMap<String, Vec<(usize, String)>>,
     /// The functions that a macro wrote for types it names.
     written: HashMap<String, Vec<usize>>,
+    /// The modules in which a macro or a derive wrote a function with this name.
+    macros: HashMap<String, HashSet<String>>,
     closures: HashMap<&'a Closure, usize>,
-    declared: Declared,
-    /// Crates of the lock file, without those that share their name with a module.
-    crates: HashSet<String>,
+    crates: Crates,
+}
+
+/// Whether the path `long` ends with `short`.
+fn ends(long: &str, short: &str) -> bool {
+    let rest = long.strip_suffix(short);
+    rest.is_some_and(|rest| rest.is_empty() || rest.ends_with("::"))
+}
+
+/// The module that a file of a crate is.
+fn module_of(file: &str) -> String {
+    let path = file.split_once("/src/").map_or("", |(_, path)| path);
+    let parts = path.trim_end_matches(".rs").split('/');
+    let parts = parts.filter(|part| !["lib", "main", "mod"].contains(part));
+    parts.collect::<Vec<_>>().join("::")
+}
+
+/// The function that a closure with this full name is right in, with the closure it can be in.
+fn around(name: &str) -> Option<&str> {
+    let (around, last) = name.rsplit_once("::")?;
+    last.starts_with("{closure#").then_some(around)
 }
 
 /// The function a closure is written in.
 fn outer(name: &str) -> &str {
-    name.split("::{closure#").next().unwrap_or(name)
+    around(name).map_or(name, outer)
+}
+
+/// The name of a function without the closures it is in.
+fn shown(name: &str) -> String {
+    let parts = name
+        .split("::")
+        .filter(|part| !part.starts_with("{closure#"));
+    parts.collect::<Vec<_>>().join("::")
 }
 
 impl<'a> Links<'a> {
@@ -233,53 +146,51 @@ impl<'a> Links<'a> {
             numbers: HashMap::new(),
             pretty: Vec::new(),
             derived: HashSet::new(),
-            derived_names: HashSet::new(),
             blocks: Vec::new(),
             traits: HashMap::new(),
             block_of: HashMap::new(),
             own: HashMap::new(),
+            free: HashMap::new(),
             written: HashMap::new(),
+            macros: HashMap::new(),
             closures: HashMap::new(),
-            declared: Declared::new(sources, files)?,
-            crates: HashSet::new(),
+            crates: Crates::new(functions, sources, files)?,
         };
         // An `impl` without a function counts too: it says that the ones of its trait run.
         let mut places = HashMap::new();
-        for place in links.declared.impls.clone() {
-            let header = sources.header(&place.0, place.1, place.2);
-            let block = header.map(|header| links.block(&place.0, header));
-            places.insert(place, block);
+        for of in 0..links.crates.all.len() {
+            for place in links.crates.all[of].declared.impls.clone() {
+                let header = sources.header(&place.0, place.1, place.2);
+                let block = header.map(|header| links.block(of, &place.0, header));
+                places.insert(place, block);
+            }
         }
-        let mut modules = HashSet::new();
         for (at, function) in functions.iter().enumerate() {
-            let name = function.name.as_str();
-            links.numbers.entry(name).or_default().push(at);
+            links.numbers.entry(&function.name).or_default().push(at);
+            let krate = links.crates.of(&function.name);
+            let (_, name) = split(&function.name);
             if let Some(closure) = &function.closure {
                 links.closures.insert(closure, at);
             }
             let Some((before, after, file, line, column)) = implementation(name) else {
-                let path = plain(name);
-                let (of, function_name) = path.rsplit_once("::").unwrap_or(("", &path));
-                modules.extend(of.split("::").map(str::to_string));
-                if !name.contains("{closure") && !function.constant {
-                    let key = (last(of).to_string(), function_name.to_string());
-                    let own = links.own.entry(key).or_default();
-                    own.push((at, of.to_string()));
-                }
-                links.pretty.push(name.to_string());
+                links.in_module(at, krate, name);
                 continue;
             };
             let module = plain(before);
-            modules.extend(module.split("::").map(str::to_string));
+            let modules = module.split("::").map(str::to_string);
+            links.crates.all[krate].modules.extend(modules);
             let place = (file.to_string(), line, column);
             let block = *places.entry(place).or_insert_with(|| {
                 let header = sources.header(file, line, column);
-                header.map(|header| links.block(file, header))
+                header.map(|header| links.block(krate, file, header))
             });
             let after = after.trim_start_matches("::");
             let Some(block) = block else {
                 links.derived.insert(at);
-                links.derived_names.insert(last(&plain(after)).to_string());
+                let function = last(&plain(after)).to_string();
+                let modules = links.macros.entry(function.clone()).or_default();
+                modules.insert(format!("{}::", module_of(file)));
+                links.crates.all[krate].derived.insert(function);
                 links.pretty.push(name.to_string());
                 continue;
             };
@@ -289,16 +200,25 @@ impl<'a> Links<'a> {
             // A macro has only a sign for the type, but `self` can be of one.
             let receivers = function.receivers.iter().filter(|_| block.header.written());
             let types = receivers.flat_map(|receiver| names::words(receiver));
-            let mut types = types.filter(|word| links.declared.types.contains(*word));
+            let known = |word: &&str| {
+                links
+                    .crates
+                    .all
+                    .iter()
+                    .any(|c| c.declared.types.contains(*word))
+            };
+            let mut types = types.filter(known);
             let shown = match (types.next(), types.next()) {
                 (Some(one), None) => block.name.replace(&of, one),
                 _ => block.name.clone(),
             };
-            links.pretty.push(format!("{shown}::{after}"));
-            if name.contains("{closure") || function.constant {
+            let path = plain(&self::shown(after));
+            links
+                .pretty
+                .push(format!("{shown}::{}", self::shown(after)));
+            if around(name).is_some() || function.constant {
                 continue;
             }
-            let path = plain(after);
             if let Some((outer, inner)) = path.rsplit_once("::") {
                 // A function in a function.
                 let key = (last(outer).to_string(), inner.to_string());
@@ -313,32 +233,54 @@ impl<'a> Links<'a> {
                 links.own.entry((of, path)).or_default().push((at, home));
             }
         }
-        let lock = fs::read_to_string(sources.root.join("Cargo.lock")).unwrap_or_default();
-        let named = lock
-            .lines()
-            .filter_map(|l| l.strip_prefix("name = \"")?.strip_suffix('"'));
-        links.crates = named
-            .map(|name| name.replace('-', "_"))
-            .chain(["std", "core", "alloc"].map(str::to_string))
-            .filter(|name| !modules.contains(name))
-            .collect();
         Ok(links)
     }
 
-    /// Adds an `impl` of `file`.
-    fn block(&mut self, file: &str, mut header: Header) -> usize {
+    /// Adds a function of a module, or one that a trait itself has.
+    fn in_module(&mut self, at: usize, of_crate: usize, name: &str) {
+        let path = plain(&shown(name));
+        let (of, function_name) = path.rsplit_once("::").unwrap_or(("", &path));
+        let modules = of.split("::").map(str::to_string);
+        self.crates.all[of_crate].modules.extend(modules);
+        let function = &self.functions[at];
+        // A reader sees the module in the name of the file.
+        let module = function.start.as_ref().map(|(file, _)| module_of(file));
+        let rest = module.and_then(|module| path.strip_prefix(&module)?.strip_prefix("::"));
+        self.pretty.push(rest.unwrap_or(&path).to_string());
+        if around(name).is_some() || function.constant {
+            return;
+        }
+        let key = (last(of).to_string(), function_name.to_string());
+        let own = self.own.entry(key).or_default();
+        own.push((at, of.to_string()));
+        if !last(of).starts_with(char::is_uppercase) {
+            let file = function.start.as_ref().map_or("", |(file, _)| file);
+            let of = if of.is_empty() {
+                module_of(file)
+            } else {
+                of.to_string()
+            };
+            let free = self.free.entry(function_name.to_string()).or_default();
+            free.push((at, of));
+        }
+    }
+
+    /// Adds an `impl` of `file` in the crate `of_crate`.
+    fn block(&mut self, of_crate: usize, file: &str, mut header: Header) -> usize {
         let of = type_name(&header.of);
         let name = header.of_trait.as_ref().map_or_else(
             || of.clone(),
             |of_trait| format!("<{of} as {}>", type_name(of_trait)),
         );
-        header.of = self.declared.real(file, &header.of);
-        header.of_trait = header.of_trait.map(|t| self.declared.real(file, &t));
+        let declared = &self.crates.all[of_crate].declared;
+        header.of = declared.real(file, &header.of);
+        header.of_trait = header.of_trait.map(|t| declared.real(file, &t));
         if let Some(of_trait) = &header.of_trait {
             let blocks = self.traits.entry(type_name(of_trait)).or_default();
             blocks.push(self.blocks.len());
         }
         self.blocks.push(Block {
+            of: of_crate,
             header,
             functions: HashMap::new(),
             name,
@@ -346,8 +288,8 @@ impl<'a> Links<'a> {
         self.blocks.len() - 1
     }
 
-    fn foreign(&self, path: &str) -> bool {
-        names::first(path).is_some_and(|name| self.crates.contains(name))
+    fn crate_of(&self, at: usize) -> usize {
+        self.crates.of(&self.functions[at].name)
     }
 
     /// The function that `function` is or is written in.
@@ -365,7 +307,8 @@ impl<'a> Links<'a> {
 
     /// The functions that a call in the function `from` can reach.
     fn targets(&self, path: &str, from: usize) -> Targets {
-        match names::callee(path) {
+        let path = self.crates.real(path, self.crate_of(from));
+        match names::callee(&path) {
             Callee::Trait {
                 of,
                 of_trait,
@@ -375,14 +318,41 @@ impl<'a> Links<'a> {
                 let of_from = match type_name(of_trait).as_str() {
                     "Into" => format!("From<{of}>"),
                     "TryInto" => format!("TryFrom<{of}>"),
-                    _ => return self.of_trait(of, of_trait, &function, from),
+                    name => return self.through(of, of_trait, name, &function, from),
                 };
                 let into = of_trait.split_once('<').map_or("", |(_, into)| into);
                 let into = into.strip_suffix('>').unwrap_or(into);
                 self.of_trait(into, &of_from, &function.replace("into", "from"), from)
             }
-            Callee::Own { of, function } => self.of_type(of, &function),
+            Callee::Own { of, function } => self.of_type(of, &function, from),
         }
+    }
+
+    /// The functions that a call of the trait `name` can reach, also through the ones that the
+    /// standard library has of it.
+    fn through(
+        &self,
+        of: &str,
+        of_trait: &str,
+        name: &str,
+        function: &str,
+        from: usize,
+    ) -> Targets {
+        let (mut of, mut of_trait) = (of, of_trait.to_string());
+        while let Some(inner) = names::referent(of).filter(|_| THROUGH.contains(&name)) {
+            if let Some((path, argument)) = of_trait.split_once('<') {
+                let Some(argument) = names::referent(argument) else {
+                    break;
+                };
+                of_trait = format!("{path}<{argument}");
+            }
+            of = inner;
+        }
+        let found = self.of_trait(of, &of_trait, function, from);
+        let behind = behind(name, function).filter(|_| found.to.is_empty());
+        behind.map_or(found, |function| {
+            self.of_trait(of, &of_trait, function, from)
+        })
     }
 
     /// Whether `self` of a function is the type `of`.
@@ -395,23 +365,52 @@ impl<'a> Links<'a> {
         !self.functions[at].receivers.is_empty()
     }
 
+    /// The blocks of a trait that is in one of the crates `traits`, or in none of them all.
+    fn blocks_of(&self, name: &str, traits: &[usize]) -> Vec<usize> {
+        // Another crate can have a trait with the same name.
+        let has = |of: usize| self.crates.all[of].declared.traits.contains(name);
+        let same = |block: &&usize| {
+            let of = self.blocks[**block].of;
+            if has(of) {
+                traits.contains(&of)
+            } else {
+                traits.is_empty() || traits.iter().any(|of| has(*of))
+            }
+        };
+        let blocks = self.traits.get(name).map_or(&[][..], Vec::as_slice);
+        blocks.iter().filter(same).copied().collect()
+    }
+
     fn of_trait(&self, of: &str, of_trait: &str, function: &str, from: usize) -> Targets {
         let (of_name, name) = (type_name(of), type_name(of_trait));
-        let own = self.declared.traits.contains(&name) && !self.foreign(of_trait);
+        let crate_of = self.crate_of(from);
+        let having = |home| {
+            self.crates
+                .having(&name, home, |of, name| of.traits.contains(name))
+        };
+        // The crates that have the trait.
+        let traits = self
+            .crates
+            .home(of_trait, crate_of)
+            .map_or_else(Vec::new, having);
+        let own = !traits.is_empty();
         // The function that the trait itself has.
         let default = own.then(|| self.own.get(&(name.clone(), function.to_string())));
         let default = default.flatten().map_or(&[][..], Vec::as_slice);
-        let default: BTreeSet<usize> = default.iter().map(|(at, _)| *at).collect();
-        let blocks = self.traits.get(&name).map_or(&[][..], Vec::as_slice);
+        let default = default.iter().map(|(at, _)| *at);
+        let default = default.filter(|at| traits.contains(&self.crate_of(*at)));
+        let default: BTreeSet<usize> = default.collect();
+        let blocks = self.blocks_of(&name, &traits);
         // In an `impl` for all types its parameter is what it is for.
         let here = self.block_of.get(&from).filter(|block| {
             let header = &self.blocks[**block].header;
             blocks.contains(block) && header.wide() && header.of == of
         });
         let mut blocks = blocks.iter().map(|at| &self.blocks[*at]);
+        let homes = self.crates.homes(&format!("{of} {of_trait}"), crate_of);
         let mut fitting: Vec<&Block> = if let Some(here) = here {
             vec![&self.blocks[*here]]
-        } else if names::open(of) || self.declared.bound.contains(&of_name) {
+        } else if names::open(of) || self.crates.all[crate_of].declared.bound.contains(&of_name) {
             if !own && standard(&name) {
                 // All functions of such a trait would say nothing about the call.
                 return Targets {
@@ -426,7 +425,8 @@ impl<'a> Links<'a> {
                 own,
             };
         } else {
-            let fits = |block: &&Block| block.header.fits(of, of_trait);
+            let fits =
+                |block: &&Block| homes.contains(&block.of) && block.header.fits(of, of_trait);
             blocks.filter(fits).collect()
         };
         // An `impl` for one type rules out those for all types, and `self` says which types a
@@ -436,20 +436,32 @@ impl<'a> Links<'a> {
             let mut all = b.functions.values().flatten();
             b.header.written() && all.any(|at| self.is_for(*at, &of_name))
         };
+        let having = homes.iter().map(|of| &self.crates.all[*of].declared);
+        let having: Vec<_> = having.filter(|d| d.types.contains(&of_name)).collect();
+        let several = having.len() > 1 || having.iter().any(|d| d.several.contains(&of_name));
         let found = if fitting.iter().any(direct) {
-            fitting.retain(direct);
+            // It can be for another type with the same name.
+            if !several {
+                fitting.retain(direct);
+            }
             true
         } else if fitting.iter().any(known) {
             fitting.retain(known);
             true
         } else {
             // A macro can have written one that nothing here shows.
-            here.is_some() || !fitting.is_empty() && !self.derived_names.contains(function)
+            here.is_some()
+                || !fitting.is_empty()
+                    && !homes
+                        .iter()
+                        .any(|of| self.crates.all[*of].derived.contains(function))
         };
         // Another crate can have more for a type that the call does not say.
         let unknown = !own && names::words(of_trait).into_iter().any(names::unknown);
         let mut to = BTreeSet::new();
         let mut certain = found && !unknown;
+        // Whether an `impl` leaves it to a trait of another crate, which is not here.
+        let mut left = false;
         for block in &fitting {
             let all = block.functions.get(function).map_or(&[][..], Vec::as_slice);
             let its = all.iter().filter(|at| self.is_for(**at, &of_name));
@@ -469,55 +481,114 @@ impl<'a> Links<'a> {
             to.extend(runs);
             if runs.is_empty() {
                 to.extend(&default);
+                left |= default.is_empty() && !own;
             }
         }
         if fitting.is_empty() {
             to.extend(&default);
         }
         Targets {
-            certain: certain && to.len() == 1,
+            certain: certain && !(left && (several || standard(&name))) && to.len() == 1,
             to,
-            own,
+            own: own || left,
         }
     }
 
-    fn of_type(&self, of: &str, function: &str) -> Targets {
-        if self.foreign(of) {
+    fn of_type(&self, of: &str, function: &str, from: usize) -> Targets {
+        let from = self.crate_of(from);
+        let Some(home) = self.crates.home(of, from) else {
             return Targets::default();
-        }
+        };
         let of_name = type_name(of);
+        let homes = self.crates.having(&of_name, home, Declared::has);
+        let homes = if homes.is_empty() { vec![home] } else { homes };
+        let here = |at: usize| homes.contains(&self.crate_of(at));
+        let path = plain(of);
+        // A path can start with the crate.
+        let path = match split(&path) {
+            _ if path == self.crates.all[home].name => "",
+            (first, rest) if first == self.crates.all[home].name => rest,
+            _ => &path,
+        };
+        let of_name = if path.is_empty() {
+            String::new()
+        } else {
+            of_name
+        };
         let key = (of_name.clone(), function.to_string());
-        let Some(found) = self.own.get(&key) else {
+        let found = self.own.get(&key).map_or(&[][..], Vec::as_slice);
+        let found: Vec<_> = found.iter().filter(|(at, _)| here(*at)).collect();
+        let module = !of_name.starts_with(char::is_uppercase);
+        if found.is_empty() && module && (path.is_empty() || home != from) {
+            return self.elsewhere(path, function, home, from);
+        }
+        if found.is_empty() {
             // A macro can have written it.
-            let types = &self.declared.types;
-            let written = self
-                .written
-                .get(function)
-                .filter(|_| types.contains(&of_name));
+            let known = |of: &usize| self.crates.all[*of].declared.types.contains(&of_name);
+            let written = self.written.get(function);
+            let written = written.filter(|_| homes.iter().any(known));
             let written = written.map_or(&[][..], Vec::as_slice);
-            let its = written.iter().filter(|at| self.is_for(**at, &of_name));
-            let its: BTreeSet<usize> = its.copied().collect();
+            let written = || written.iter().copied().filter(|at| here(*at));
+            let its: BTreeSet<usize> = written().filter(|at| self.is_for(*at, &of_name)).collect();
             return Targets {
                 certain: its.len() == 1,
                 to: if its.is_empty() {
-                    let open = written.iter().filter(|at| !self.has_self(**at));
-                    open.copied().collect()
+                    written().filter(|at| !self.has_self(*at)).collect()
                 } else {
                     its
                 },
                 own: false,
             };
-        };
+        }
         // Of two with one name it is the one in the module that the call names.
-        let path = plain(of);
-        let ends = |long: &str, short: &str| {
-            let rest = long.strip_suffix(short);
-            rest.is_some_and(|rest| rest.is_empty() || rest.ends_with("::"))
-        };
-        let same = |home: &str| ends(home, &path) || ends(&path, home);
+        let same = |home: &str| ends(home, path) || ends(path, home);
         let any = !found.iter().any(|(_, home)| same(home));
+        let macros = self.macros.get(function).filter(|_| any);
+        if macros.is_some_and(|of| of.iter().any(|of| path.starts_with(of))) {
+            // A macro wrote it for another type with the same name.
+            return Targets {
+                own: true,
+                ..Targets::default()
+            };
+        }
         let to = found.iter().filter(|(_, home)| any || same(home));
-        let to: BTreeSet<usize> = to.map(|(at, _)| *at).collect();
+        let mut to: BTreeSet<usize> = to.map(|(at, _)| *at).collect();
+        // Or a macro wrote it in the module that the call names.
+        let module = path.rsplit_once("::").map_or("", |(module, _)| module);
+        let there = |at: &usize| {
+            let (_, name) = split(&self.functions[*at].name);
+            let of = implementation(name).map_or("", |(of, ..)| of.trim_end_matches("::"));
+            ends(of, module) || ends(module, of)
+        };
+        let written = self.written.get(function).filter(|_| any);
+        let written = written.into_iter().flatten().copied();
+        let written = written.filter(|at| here(*at) && there(at));
+        to.extend(written.filter(|at| self.is_for(*at, &of_name) || !self.has_self(*at)));
+        Targets {
+            certain: to.len() == 1,
+            to,
+            own: false,
+        }
+    }
+
+    /// A function of a module in another crate than `from`. The crate `home` that the call names can
+    /// only pass it on.
+    fn elsewhere(&self, path: &str, function: &str, home: usize, from: usize) -> Targets {
+        let sees = &self.crates.all[home].sees;
+        let free = self.free.get(function).map_or(&[][..], Vec::as_slice);
+        let free = free.iter().map(|(at, of)| (*at, self.crate_of(*at), of));
+        let free: Vec<_> = free
+            .filter(|(_, of, _)| *of != from && sees.contains(of))
+            .collect();
+        let module = |of: &str| !path.is_empty() && (ends(of, path) || ends(path, of));
+        let best = free
+            .iter()
+            .map(|(_, of, at)| (module(at), *of == home))
+            .max();
+        let to = free
+            .iter()
+            .filter(|(_, of, at)| Some((module(at), *of == home)) == best);
+        let to: BTreeSet<usize> = to.map(|(at, ..)| *at).collect();
         Targets {
             certain: to.len() == 1,
             to,
@@ -563,58 +634,6 @@ fn constructor(function: &Function) -> bool {
     !function.constant && last(&name).starts_with(char::is_uppercase)
 }
 
-fn test(file: &str) -> bool {
-    file.contains("/tests") || file.ends_with("tests.rs") || !file.starts_with("crates/")
-}
-
-/// Whether `line` has the word `word` and then `after`.
-fn has(line: &str, word: &str, after: impl Fn(&str) -> bool) -> bool {
-    let part = |c: char| c.is_alphanumeric() || c == '_';
-    line.match_indices(word).any(|(at, _)| {
-        let rest = &line[at + word.len()..];
-        !line[..at].ends_with(part) && !rest.starts_with(part) && after(rest)
-    })
-}
-
-/// The first and the last line of a function or a constant. The MIR has the line with the type of
-/// its result, or the one of a macro that wrote it anew.
-fn range(lines: &[String], start: u32, name: &str) -> (u32, u32) {
-    let at = (start as usize).min(lines.len());
-    let first = at.saturating_sub(60);
-    let has_name = |line: &String| {
-        let mut words = ["fn", "const", "static"].iter();
-        words.any(|word| has(line, word, |rest| has(rest, name, |_| true)))
-    };
-    // Of a function with an attribute it has the line of that, which is before the name.
-    let before = lines[first..at].iter().rposition(has_name);
-    let before = before.filter(|found| end(lines, (first + found) as u32 + 1) >= start);
-    let last = (end(lines, start) as usize).min(lines.len());
-    let after = || Some(at + lines.get(at..last)?.iter().position(has_name)?);
-    let line = before.map(|found| first + found).or_else(after);
-    line.map_or((start, start), |line| {
-        let line = line as u32 + 1;
-        (line, end(lines, line))
-    })
-}
-
-/// The last line of the function that starts at `line`.
-fn end(lines: &[String], line: u32) -> u32 {
-    let from = (line as usize).saturating_sub(1);
-    let Some(first) = lines.get(from) else {
-        return line;
-    };
-    if first.trim_end().ends_with(['}', ';']) {
-        return line;
-    }
-    let indent = &first[..first.len() - first.trim_start().len()];
-    let closes = |l: &String| {
-        let line = l.strip_prefix(indent).unwrap_or_default().trim_end();
-        line == "}" || line.ends_with(';') && !line.starts_with(char::is_whitespace)
-    };
-    let found = lines[from..].iter().position(closes);
-    found.map_or(line, |at| line + at as u32)
-}
-
 /// What a guard keeps locked.
 fn lock(guard: &str) -> String {
     let (guard, of) = guard.split_once('<').unwrap_or((guard, ""));
@@ -658,7 +677,7 @@ pub fn link(
         if let Some((file, start)) = &function.start
             && (does || !function.constant)
             && !links.derived.contains(&at)
-            && !function.name.contains("::{closure#")
+            && around(&function.name).is_none()
             && !constructor(function)
             && !test(file)
         {
@@ -685,7 +704,7 @@ pub fn link(
         });
     let mut definitions: Vec<Definition> = definitions.collect();
 
-    let (tasks, around) = (links.tasks(), links.around());
+    let (tasks, locked) = (links.tasks(), links.around());
     let mut sites: BTreeMap<(u32, String, u32, BTreeSet<u32>, bool), Site> = BTreeMap::new();
     for function in functions {
         let Some(outer) = links.outer(function) else {
@@ -695,12 +714,12 @@ pub fn link(
             continue;
         };
         // The closure it is and those around that one, up to one that is a task.
-        let starts = function.name.match_indices("::{closure#").map(|(at, _)| at);
-        let ends: Vec<usize> = starts.skip(1).chain([function.name.len()]).collect();
-        let closures = ends.iter().rev().map(|end| &function.name[..*end]);
+        let closures =
+            std::iter::successors(Some(function.name.as_str()), |name| self::around(name));
+        let closures = closures.take_while(|name| self::around(name).is_some());
         let task = closures.clone().any(|name| tasks.contains(name));
         let closures = closures.take_while(|name| !tasks.contains(name));
-        let around: Vec<_> = closures.filter_map(|name| around.get(name)).collect();
+        let held: Vec<_> = closures.filter_map(|name| locked.get(name)).collect();
         for call in &function.calls {
             let span = call.span.as_ref().filter(|s| !test(&s.file));
             let Some(span) = span else { continue };
@@ -735,62 +754,9 @@ pub fn link(
             site.task |= task;
             let kind = |guard: &String| clean(&lock(guard));
             site.locks.extend(call.held.iter().map(kind));
-            let around = around.iter().copied().flatten().copied();
-            site.around.extend(around.map(kind));
+            let held = held.iter().copied().flatten().copied();
+            site.around.extend(held.map(kind));
         }
     }
     Ok((definitions, sites.into_values().collect()))
-}
-
-/// The line of `span` that has the name of its call. The arguments of the call end where `span`
-/// does, so the name is before the bracket that they start with.
-fn place(lines: &[String], span: &Span, name: &str) -> u32 {
-    let mut depth = 0;
-    for number in (span.line.max(1)..=span.last_line).rev() {
-        let line = lines.get(number as usize - 1).map_or("", String::as_str);
-        let end = line
-            .char_indices()
-            .nth((span.end_column as usize).saturating_sub(1));
-        let end = end.filter(|_| number == span.last_line);
-        let line = &line[..end.map_or(line.len(), |(at, _)| at)];
-        for (at, sign) in line.char_indices().rev() {
-            match sign {
-                ')' => depth += 1,
-                '(' if depth > 1 => depth -= 1,
-                '(' => {
-                    let called = |rest: &str| rest.is_empty() || rest.starts_with("::<");
-                    let found = has(&line[..at], name, called);
-                    return if found { number } else { span.line };
-                }
-                _ => {}
-            }
-        }
-    }
-    span.line
-}
-
-#[cfg(all(test, unix))]
-mod tests {
-    use std::fs;
-    use std::os::unix::fs::symlink;
-
-    use anyhow::Result;
-
-    use super::Sources;
-
-    #[test]
-    fn only_files_of_the_repository_are_read() -> Result<()> {
-        let around = tempfile::tempdir()?;
-        let root = around.path().join("root");
-        fs::create_dir_all(root.join("crates"))?;
-        fs::write(root.join("crates/here.rs"), "here")?;
-        fs::write(around.path().join("secret"), "secret")?;
-        symlink(around.path().join("secret"), root.join("crates/link.rs"))?;
-        let sources = Sources::new(&root);
-        assert_eq!(*sources.lines("crates/here.rs"), ["here"]);
-        for file in ["crates/../../secret", "crates/link.rs", "../secret"] {
-            assert!(sources.lines(file).is_empty(), "{file}");
-        }
-        Ok(())
-    }
 }

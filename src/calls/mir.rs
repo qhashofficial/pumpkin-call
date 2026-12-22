@@ -27,7 +27,7 @@ pub struct Span {
 pub type Closure = (String, u32, u32);
 
 pub struct Function {
-    /// The name as the compiler writes it.
+    /// The crate and then the name as the compiler writes it.
     pub name: String,
     pub closure: Option<Closure>,
     /// Whether it is a constant or a static, whose value can have closures and calls.
@@ -144,23 +144,27 @@ fn number(digits: &str) -> u32 {
     digits.parse().unwrap_or(0)
 }
 
-/// The name in `const NAME: Type = {`, or of a `static`. A part that the compiler
-/// took out of a function is none.
-fn constant(line: &str) -> Option<&str> {
+/// The name in `const NAME: Type = {`, or of a `static`. A part that the compiler took out of a
+/// function or a constant is still written in it, as a closure is.
+fn constant(line: &str) -> Option<String> {
     let line = line.strip_suffix(" = {")?;
     let line = line
         .strip_prefix("const ")
         .or_else(|| line.strip_prefix("static mut "))
-        .or_else(|| line.strip_prefix("static "))?;
+        .or_else(|| line.strip_prefix("static "))
+        .or_else(|| line.contains("::{constant#").then_some(line))?;
     // The place of an `impl` has `: ` too.
     let after = line.find(">::").unwrap_or(0);
     let name = &line[..after + line[after..].find(": ")?];
-    (!name.contains("::promoted[")).then_some(name)
+    Some(
+        name.replace("::promoted[", "::{closure#promoted[")
+            .replace("::{constant#", "::{closure#constant "),
+    )
 }
 
-/// The functions of a crate, in the order of the file. Those of a macro that have one name and one
+/// The functions of the crate `of`, in the order of the file. Those of a macro that have one name and one
 /// place are one here.
-pub fn read(mut input: impl BufRead) -> Result<Vec<Function>> {
+pub fn read(of: &str, mut input: impl BufRead) -> Result<Vec<Function>> {
     let patterns = Patterns::new()?;
     let mut files: HashSet<Arc<str>> = HashSet::new();
     let mut functions: Vec<Function> = Vec::new();
@@ -172,17 +176,23 @@ pub fn read(mut input: impl BufRead) -> Result<Vec<Function>> {
         let text = String::from_utf8_lossy(&bytes);
         let line = text.trim_end_matches(['\n', '\r']);
         if !line.is_empty() {
-            closed = line == "}";
+            // A constant, a static or an allocation can also be one line.
+            closed = bytes.ends_with(b"\n") && !line.starts_with(' ') && !line.ends_with('{');
         }
         if let Some(head) = line.strip_prefix("fn ") {
             body = Some(Body::new(head, &patterns));
         } else if let Some(name) = constant(line) {
-            let mut constant = Body::new(name, &patterns);
+            let mut constant = Body::new(&name, &patterns);
             constant.function.constant = true;
             body = Some(constant);
         } else if line.starts_with('}') {
-            if let Some(body) = body.take() {
-                let function = body.finish(&patterns);
+            let function = body.take().map(|body| body.finish(&patterns));
+            let part = |f: &Function| {
+                let part = f.name.rsplit("::{closure#").next().unwrap_or("");
+                part.starts_with("promoted[") || part.starts_with("constant ")
+            };
+            if let Some(mut function) = function.filter(|f| !f.calls.is_empty() || !part(f)) {
+                function.name = format!("{of}::{}", function.name);
                 let place = (function.name.clone(), function.start.clone());
                 let at = *places.entry(place).or_insert(functions.len());
                 if let Some(known) = functions.get_mut(at) {
@@ -421,7 +431,17 @@ impl Body {
 }
 
 fn intern(files: &mut HashSet<Arc<str>>, file: &str) -> Arc<str> {
-    if let Some(known) = files.get(file) {
+    // An `include!` of a file elsewhere leaves `a/../` in its path.
+    let mut parts: Vec<&str> = Vec::new();
+    for part in file.split('/') {
+        if part == ".." && parts.last().is_some_and(|last| !["", ".."].contains(last)) {
+            parts.pop();
+        } else {
+            parts.push(part);
+        }
+    }
+    let file = parts.join("/");
+    if let Some(known) = files.get(file.as_str()) {
         return Arc::clone(known);
     }
     let new: Arc<str> = file.into();
@@ -429,17 +449,49 @@ fn intern(files: &mut HashSet<Arc<str>>, file: &str) -> Arc<str> {
     new
 }
 
+/// `text` with `_` for each byte in a string or a character, which can be a bracket.
+fn without_texts(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(first) = rest.chars().next() {
+        let end = match first {
+            '"' => {
+                let mut escaped = false;
+                let end = rest[1..].find(|c| {
+                    let ends = c == '"' && !escaped;
+                    escaped = c == '\\' && !escaped;
+                    ends
+                });
+                end.map_or(rest.len(), |end| end + 2)
+            }
+            '\'' if rest[1..].starts_with(['(', ')', '"']) && rest[2..].starts_with('\'') => 3,
+            _ => 0,
+        };
+        if end == 0 {
+            out.push(first);
+            rest = &rest[first.len_utf8()..];
+        } else {
+            out.push_str(&"_".repeat(end));
+            rest = &rest[end..];
+        }
+    }
+    out
+}
+
 /// `_5 = f::<T>(arguments) -> [return: bb1, …]` as the result, what is called and the arguments.
 fn call<'a>(text: &'a str, patterns: &Patterns) -> Option<(Option<&'a str>, &'a str, &'a str)> {
-    let (mut head, _) = text.rsplit_once(" -> ")?;
+    let hidden = without_texts(text);
+    let mut head = &text[..hidden.rfind(" -> ")?];
     let mut result = None;
+    let mut start = 0;
     if let Some(found) = patterns.result.captures(head) {
         result = found.get(1).map(|r| r.as_str());
-        head = &head[found[0].len()..];
+        start = found[0].len();
+        head = &head[start..];
     }
     let inner = head.strip_suffix(')')?;
     let mut depth = 1;
-    for (at, byte) in inner.bytes().enumerate().rev() {
+    for (at, byte) in hidden[start..][..inner.len()].bytes().enumerate().rev() {
         match byte {
             b')' => depth += 1,
             b'(' => depth -= 1,

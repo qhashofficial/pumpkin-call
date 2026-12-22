@@ -71,11 +71,24 @@ pub fn type_name(text: &str) -> String {
     last(text).trim().to_string()
 }
 
+/// What a reference is of.
+pub fn referent(text: &str) -> Option<&str> {
+    let text = text.trim().strip_prefix('&')?;
+    Some(without(text, &["mut "], true))
+}
+
 /// The crate a path starts with, if it has more than one part.
 pub fn first(path: &str) -> Option<&str> {
     let words = ["&", "*const ", "*mut ", "mut ", "dyn ", "<"];
     let (first, _) = without(path.trim(), &words, true).split_once("::")?;
     Some(first)
+}
+
+/// The paths of the types and traits in `text`.
+pub fn paths(text: &str) -> impl Iterator<Item = &str> {
+    let paths = text.split(|c: char| !(c.is_alphanumeric() || "_:".contains(c)));
+    let paths = paths.map(|path| path.trim_matches(':'));
+    paths.filter(|path| last(path).starts_with(char::is_uppercase))
 }
 
 /// The places of `word` in `text` outside of all brackets.
@@ -125,16 +138,23 @@ pub fn closing(text: &str) -> usize {
 }
 
 /// `<Type as Trait>::function` in its three parts.
-fn qualified(path: &str) -> (&str, Option<&str>, String) {
+fn qualified(path: &str) -> (&str, Option<&str>, &str) {
     let end = closing(path);
     let inner = path.get(1..end).unwrap_or("");
-    let rest = path.get(end + 1..).unwrap_or("").trim_start_matches(':');
-    let function = plain(rest);
-    let function = function.split("::").next().unwrap_or("").to_string();
-    match outside(inner, " as ").next() {
-        Some(at) => (&inner[..at], Some(&inner[at + 4..]), function),
-        None => (inner, None, function),
-    }
+    let function = path.get(end + 1..).unwrap_or("").trim_start_matches(':');
+    let parts = outside(inner, " as ").next();
+    parts.map_or((inner, None, function), |at| {
+        (&inner[..at], Some(&inner[at + 4..]), function)
+    })
+}
+
+/// `path` before its last part, and that part. The arguments of a function are no part.
+fn split(path: &str) -> (&str, String) {
+    let parts = outside(path, "::").filter(|at| !path[at + 2..].starts_with('<'));
+    let (of, function) = parts
+        .last()
+        .map_or(("", path), |at| (&path[..at], &path[at + 2..]));
+    (of, plain(function))
 }
 
 /// What the call of `path` names.
@@ -142,6 +162,14 @@ pub fn callee(path: &str) -> Callee<'_> {
     let path = path.trim();
     if path.starts_with('<') {
         let (of, of_trait, function) = qualified(path);
+        let (outer, function) = split(function);
+        if !outer.is_empty() {
+            // A function in a function.
+            return Callee::Own {
+                of: outer,
+                function,
+            };
+        }
         return match of_trait {
             Some(of_trait) => Callee::Trait {
                 of,
@@ -151,21 +179,19 @@ pub fn callee(path: &str) -> Callee<'_> {
             None => Callee::Own { of, function },
         };
     }
-    if let Some(at) = path.find("::<impl ") {
+    // After a type it is an argument, after a module an `impl` that is there.
+    let implementation = |at: &usize| !last(&path[..*at]).starts_with(char::is_uppercase);
+    if let Some(at) = outside(path, "::<impl ").find(implementation) {
         let (of, _, function) = qualified(&path[at + 2..]);
+        let (outer, function) = split(function);
         if !function.is_empty() {
             let of = of.trim_start_matches("impl ");
+            let of = if outer.is_empty() { of } else { outer };
             return Callee::Own { of, function };
         }
     }
-    let parts = outside(path, "::").filter(|at| !path[at + 2..].starts_with('<'));
-    let (of, function) = parts
-        .last()
-        .map_or(("", path), |at| (&path[..at], &path[at + 2..]));
-    Callee::Own {
-        of,
-        function: plain(function),
-    }
+    let (of, function) = split(path);
+    Callee::Own { of, function }
 }
 
 /// Whether the call of `path` goes to a function or a closure that the caller got from elsewhere.
@@ -243,7 +269,7 @@ impl Header {
         let mut any = Vec::new();
         if text.starts_with('<') {
             let end = closing(text);
-            let names = parts(&text[1..end]).into_iter().map(|part| {
+            let names = parts(text.get(1..end)?).into_iter().map(|part| {
                 let part = part.trim_start_matches("const ");
                 part.split([':', '=']).next().unwrap_or(part).trim()
             });
@@ -253,7 +279,14 @@ impl Header {
         let text = text.split(" where ").next().unwrap_or("").trim();
         let found = outside(text, " for ").find(|at| !text[at + 5..].starts_with('<'));
         let (of_trait, of) = found.map_or((None, text), |at| {
-            (Some(text[..at].to_string()), &text[at + 5..])
+            let of = &text[at + 5..];
+            let word = |c: char| c.is_alphanumeric() || c == '_';
+            let parts = text[..at].split_inclusive(|c| !word(c));
+            let of_trait = parts.map(|part| match part.strip_prefix("Self") {
+                Some(end) if !end.starts_with(word) => format!("{of}{end}"),
+                _ => part.to_string(),
+            });
+            (Some(of_trait.collect()), of)
         });
         Some(Self {
             of: of.to_string(),
@@ -280,13 +313,33 @@ impl Header {
 
     /// Whether `called` is `own` with something for each parameter.
     fn matches(&self, own: &str, called: &str) -> bool {
-        let called = words(called);
+        let (own, called) = (words(own), words(called));
         let mut at = 0;
-        for word in words(own) {
+        // How deep the arguments are that the call leaves out, as the compiler does not write those
+        // that are the default ones.
+        let mut left_out = 0;
+        for (number, &word) in own.iter().enumerate() {
+            let any = self.any.iter().any(|any| any == word);
+            if left_out > 0 {
+                match word {
+                    "<" => left_out += 1,
+                    ">" => left_out -= 1,
+                    _ => {}
+                }
+                if left_out > 0 {
+                    continue;
+                }
+            }
             let Some(here) = called.get(at) else {
-                return false;
+                // It leaves out all of them. An `impl` for one argument is not the one for the
+                // default argument, which is often the type itself.
+                let Some(["<", arguments @ .., ">"]) = own.get(number..) else {
+                    return false;
+                };
+                let any = |word: &&str| *word == "," || self.any.iter().any(|any| any == word);
+                return arguments.iter().all(any) || arguments == words(&self.of);
             };
-            if word.starts_with('$') || self.any.iter().any(|any| any == word) {
+            if any || word.starts_with('$') {
                 let mut depth = 0;
                 while let Some(next) = called.get(at) {
                     match *next {
@@ -299,6 +352,8 @@ impl Header {
                 }
             } else if *here == word {
                 at += 1;
+            } else if word == "," && *here == ">" {
+                left_out = 1;
             } else {
                 // The call does not say either what its own parameters are.
                 return unknown(here);

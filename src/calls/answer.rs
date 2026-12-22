@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use anyhow::{Result, bail};
 
-use super::{CRATE, CallMap, Definition, Site};
+use super::{CallMap, Definition, Site};
 
 /// Calls shown of each direction when both are asked for.
 const SHORT: usize = 8;
@@ -193,7 +193,7 @@ impl Definition {
         {
             return true;
         }
-        let here = ["crate", "self", "super", "pumpkin_core", ""];
+        let here = ["crate", "self", "super", ""];
         let parts = name.split("::").filter(|part| !here.contains(part));
         let parts: Vec<&str> = parts.collect();
         let path = self.path();
@@ -209,15 +209,17 @@ impl CallMap {
         let (commit, tree) = (&self.commit, &self.tree);
         let mut out = format!(
             "pumpkin {spec} @ {commit} · committed {} · calls sha256:{:.16}\n\
-             Covers crates/{CRATE} as compiled, without tests. Calls from or to other crates, \
-             in derived code and through function pointers can be missing. `holds` names what the \
+             Covers the {} crates of the server as compiled, without tests. Calls from plugins, in \
+             derived code and through function pointers can be missing. `holds` names what the \
              function itself has locked, not what its callers have.\n",
-            self.commit_date, self.sha256
+            self.commit_date,
+            self.sha256,
+            self.crates.len()
         );
-        let print = format!("`git rev-parse HEAD:crates/{CRATE}` prints {tree}");
+        let print = format!("`git rev-parse HEAD:crates` prints {tree}");
         let same = base.len() >= 7 && (commit.starts_with(base) || tree.starts_with(base));
         let _ = if same {
-            writeln!(out, "Your base has the same code in this crate.")
+            writeln!(out, "Your base has the same code in `crates`.")
         } else if base.is_empty() {
             writeln!(
                 out,
@@ -226,8 +228,8 @@ impl CallMap {
         } else {
             writeln!(
                 out,
-                "MISMATCH: your base {base:.12} is another commit. If {print}, the code of this \
-                 crate is the same. If not, calls and lines can differ: check each one in your files."
+                "MISMATCH: your base {base:.12} is another commit. If {print}, the code is the \
+                 same. If not, calls and lines can differ: check each one in your files."
             )
         };
         out
@@ -246,9 +248,12 @@ impl CallMap {
             .find("crates/")
             .map_or_else(|| file.trim_start_matches(['.', '/']), |at| &file[at..]);
         if let Some((name, _)) = file.strip_prefix("crates/").and_then(|f| f.split_once('/'))
-            && name != CRATE
+            && !self.crates.iter().any(|of| of == name)
         {
-            return Found::Nothing(format!("it covers only crates/{CRATE}, not crates/{name}."));
+            return Found::Nothing(format!(
+                "it does not cover crates/{name}, only {}.",
+                self.crates.join(", ")
+            ));
         }
         let end = format!("/{file}");
         let files = self
@@ -309,9 +314,20 @@ impl CallMap {
 
     fn function(&self, name: &str, file: Option<&str>) -> Found {
         let name = bare(called(name));
+        // A path can start with the crate.
+        let start = name.split_once("::").and_then(|(first, rest)| {
+            let of = self
+                .crates
+                .iter()
+                .find(|of| of.replace('-', "_") == first)?;
+            Some((format!("crates/{of}/"), rest.to_string()))
+        });
+        let (home, name) = start.unwrap_or((String::new(), name));
         let last = name.rsplit("::").next().unwrap_or(&name);
         let near = (0..).zip(&self.definitions).filter(|(_, d)| {
-            d.name.rsplit("::").next() == Some(last) && file.is_none_or(|file| d.file == file)
+            d.name.rsplit("::").next() == Some(last)
+                && d.file.starts_with(&home)
+                && file.is_none_or(|file| d.file == file)
         });
         let near: Vec<(u32, &Definition)> = near.collect();
         let list = |of: &[(u32, &Definition)]| {
@@ -346,8 +362,8 @@ impl CallMap {
             ));
         }
         let mut why = format!(
-            "no compiled function `{name}`{place}. It can be new, made by a macro, a test, or in \
-             another crate, so search the source."
+            "no compiled function `{name}`{place}. It can be new, made by a macro, a test, or no part \
+             of the server, so search the source."
         );
         if !near.is_empty() {
             let _ = write!(why, " Others with that last name: {}", list(&near));

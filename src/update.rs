@@ -26,8 +26,8 @@ const REPORTS: usize = 40;
 const LOG: usize = 500;
 const LISTED: usize = 30;
 
-/// Updates `data` from the checkout `repo` and returns what it did. `mir` is the compiled core of
-/// `HEAD`, for its call map. Losing much of what the last run published is an error unless it is
+/// Updates `data` from the checkout `repo` and returns what it did. `mir` is a directory with the
+/// MIR of `HEAD`, for its call map. Losing much of what the last run published is an error unless it is
 /// accepted.
 pub fn run(
     store: &Store,

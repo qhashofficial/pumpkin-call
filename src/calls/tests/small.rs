@@ -6,8 +6,10 @@ use std::fs;
 use anyhow::{Context, Result};
 use serde_json::json;
 
-use super::super::{CallMap, SCHEMA, answer, link, mir};
+use super::super::{CallMap, SCHEMA, answer, link, mir, source};
 use super::{FILE, MIR};
+
+const CRATE: &str = "pumpkin_core";
 
 /// A function in MIR with the line its result stands in, its locals and its blocks. Each block has
 /// the line of its call and goes on to the next one if it does not say where.
@@ -39,11 +41,11 @@ fn small(source: &str, functions: &[String]) -> Result<CallMap> {
     let path = root.path().join(FILE);
     fs::create_dir_all(path.parent().context("a directory")?)?;
     fs::write(path, source)?;
-    let functions = mir::read(functions.concat().as_bytes())?;
+    let functions = mir::read(CRATE, functions.concat().as_bytes())?;
     let files = [FILE.to_string()];
-    let (definitions, sites) = link::link(&functions, &link::Sources::new(root.path()), &files)?;
+    let (definitions, sites) = link::link(&functions, &source::Sources::new(root.path()), &files)?;
     let map = json!({
-        "schema": SCHEMA, "commit": "0", "commit_date": "", "tree": "0",
+        "schema": SCHEMA, "commit": "0", "commit_date": "", "tree": "0", "crates": ["pumpkin-core"],
         "definitions": definitions, "sites": sites, "files": files,
     });
     CallMap::parse(&serde_json::to_vec(&map)?)
@@ -385,7 +387,9 @@ fn uses(
     One.act();
     ai::make();
     Real::new();
+    ai::make(\") -> (\", '(', Real::new);
 }
+fn more() { native::Real::new(); }
 ";
 
 #[test]
@@ -406,7 +410,11 @@ fn a_call_goes_to_the_one_with_its_name() -> Result<()> {
             (35, "_7 = <One as Trait>::act(copy _8)"),
             (36, "_9 = pig::ai::make()"),
             (37, "_9 = Real::new()"),
-            (38, "return"),
+            (
+                38,
+                r#"_9 = pig::ai::make::<fn() {pig::<impl Real>::new}>(const ") -> (", const '(')"#,
+            ),
+            (39, "return"),
         ],
     );
     let mut functions = vec![
@@ -420,6 +428,17 @@ fn a_call_goes_to_the_one_with_its_name() -> Result<()> {
         own("pig::ai::make() -> ()", 26),
         // The first call goes over two lines.
         uses.replace(":31:1: 31:", ":31:1: 32:"),
+        // A macro wrote another type with this name.
+        own(
+            &format!("native::<impl at {FILE}:16:10: 16:15>::new() -> ()"),
+            16,
+        ),
+        function(
+            "more() -> ()",
+            40,
+            &[],
+            &[(40, "_1 = bucket::native::Real::new()"), (40, "return")],
+        ),
     ];
     let macros = format!("<impl at {FILE}:11:9: 11:31>");
     for (module, of) in [("one", "One"), ("two", "Two")] {
@@ -434,6 +453,7 @@ fn a_call_goes_to_the_one_with_its_name() -> Result<()> {
         "35 = <One as Trait>::act:11",
         "36 = pig::ai::make:26",
         "37 = Short::new:7",
+        "38 = pig::ai::make:26",
     ];
     assert_eq!(calls(&map), expected);
 
@@ -443,6 +463,10 @@ fn a_call_goes_to_the_one_with_its_name() -> Result<()> {
         (
             "uses",
             "\n2 more calls here could not be resolved: line 32 `name`, line 33 a function pointer or a closure\n".to_string(),
+        ),
+        (
+            "more",
+            "could not be resolved: line 40 `new`\n".to_string(),
         ),
         (
             "bucket.rs:11",
@@ -455,14 +479,126 @@ fn a_call_goes_to_the_one_with_its_name() -> Result<()> {
     Ok(())
 }
 
+const ALIKE: &str = "\
+macro_rules! make { ($t:ident) => { impl $t { fn go() {} } }; }
+make!(Gadget);
+impl Gadget { fn go() {} }
+impl<T: Loud> Speak for T { fn speak(&self) {} }
+impl Speak for Dog { fn speak(&self) {} }
+struct Dog;
+struct Dog;
+impl Iterator for It { fn next(&mut self) {} fn count(self) {} }
+impl Iterator for It { fn next(&mut self) {} }
+impl Run for Holder {
+    fn run() { fn helper() {} }
+}
+impl Add<Self> for Weight { fn add(self) {} }
+impl PartialEq for Weight { fn eq(&self) {} }
+fn uses() {
+    made::Gadget::go();
+    dog.speak();
+    it.count();
+    helper();
+    weight + weight;
+    weight == weight;
+    weight != weight;
+    std::time::Instant::now();
+    it.last();
+}
+struct Instant;
+impl Instant { fn now() {} }
+";
+
+#[test]
+fn what_only_looks_like_the_one_is_not_certain() -> Result<()> {
+    let own =
+        |head: &str, line| function(&format!("{head}() -> ()"), line, &[], &[(line, "return")]);
+    let calls_of = [
+        (17, "made::Gadget::go"),
+        (18, "<two::Dog as Speak>::speak"),
+        (19, "<g2::It as std::iter::Iterator>::count"),
+        (20, "<Holder as Run>::run::helper"),
+        // The type itself is the default argument.
+        (21, "<Weight as std::ops::Add>::add"),
+        // The standard library compares what the references are of, and has `ne`.
+        (22, "<&&mut Weight as std::cmp::PartialEq>::eq"),
+        (23, "<Weight as std::cmp::PartialEq>::ne"),
+        (24, "std::time::Instant::now"),
+        (25, "<g2::It as std::iter::Iterator>::last"),
+    ];
+    let calls_of = calls_of.map(|(line, name)| (line, format!("_1 = {name}()")));
+    let mut blocks: Vec<_> = calls_of.iter().map(|(at, c)| (*at, c.as_str())).collect();
+    blocks.push((26, "return"));
+    let map = small(
+        ALIKE,
+        &[
+            own(&format!("made::<impl at {FILE}:1:37: 1:44>::go"), 1),
+            own(&format!("plain::{}::go", at(3)), 3),
+            own(&format!("{}::speak", at(4)), 4),
+            own(&format!("one::{}::speak", at(5)), 5),
+            own(&format!("g1::{}::next", at(8)), 8),
+            own(&format!("g1::{}::count", at(8)), 8),
+            own(&format!("g2::{}::next", at(9)), 9),
+            own(&format!("{}::run", at(10)), 11),
+            own(&format!("{}::run::helper", at(10)), 11),
+            own(&format!("{}::add", at(13)), 13),
+            own(&format!("{}::eq", at(14)), 14),
+            function("uses() -> ()", 16, &[], &blocks),
+            own(&format!("clock::{}::now", at(28)), 28),
+        ],
+    )?;
+    let expected = [
+        "17 ? $t::go:1, Gadget::go:3",
+        "18 ? <Dog as Speak>::speak:5, <T as Speak>::speak:4",
+        "19 ? <It as Iterator>::count:8",
+        "20 = <Holder as Run>::run::helper:11",
+        "21 = <Weight as Add>::add:13",
+        "22 = <Weight as PartialEq>::eq:14",
+        "23 = <Weight as PartialEq>::eq:14",
+    ];
+    let mut found = calls(&map);
+    found.sort();
+    assert_eq!(found, expected);
+    let answer = ask(&map, "uses", "callees")?;
+    let says = "\n1 more call here could not be resolved: line 25 `last`\n";
+    assert!(answer.contains(says), "{answer}");
+    Ok(())
+}
+
+#[test]
+fn odd_text_does_no_harm() -> Result<()> {
+    // An `impl` that ends too early, and a call that goes on after the last line.
+    let far = function("far() -> ()", 1, &[], &[(1, "_1 = far()"), (1, "return")]);
+    let map = small(
+        "fn far() {}\nimpl<\n",
+        &[far.replace(": 1:999", ": 4294967295:999")],
+    )?;
+    assert_eq!(calls(&map), ["1 = far:1"]);
+    Ok(())
+}
+
 #[test]
 fn a_part_of_a_map_is_no_map() -> Result<()> {
     let whole = MIR.trim_end();
-    assert!(mir::read(whole.as_bytes()).is_ok());
+    for end in [
+        "",
+        "\nconst A: &str = const \"a\";",
+        "\nalloc2 (fn: g)",
+        "\nalloc1 (size: 0, align: 1) {}",
+    ] {
+        let text = format!("{whole}{end}\n");
+        assert!(mir::read(CRATE, text.as_bytes()).is_ok(), "{end}");
+    }
     let cut = whole.rsplit_once('\n').context("lines")?.0;
-    let error = mir::read(cut.as_bytes()).err().context("an error")?;
-    let says = "the MIR ends inside of a function, so a part of it is missing";
-    assert_eq!(error.to_string(), says);
+    for cut in [
+        &format!("{cut}\n"),
+        whole,
+        &format!("{whole}\nfn a() -> () {{\n"),
+    ] {
+        let error = mir::read(CRATE, cut.as_bytes()).err().context("an error")?;
+        let says = "the MIR ends inside of a function, so a part of it is missing";
+        assert_eq!(error.to_string(), says);
+    }
 
     let map = |to: &[u32]| {
         let definition = json!({"name": "a", "file": FILE, "line": 1, "end": 1});
@@ -471,7 +607,7 @@ fn a_part_of_a_map_is_no_map() -> Result<()> {
             "locks": [], "task": false,
         });
         let map = json!({
-            "schema": SCHEMA, "commit": "0", "commit_date": "", "tree": "0",
+            "schema": SCHEMA, "commit": "0", "commit_date": "", "tree": "0", "crates": ["pumpkin-core"],
             "definitions": [definition], "sites": [site], "files": [],
         });
         CallMap::parse(map.to_string().as_bytes())

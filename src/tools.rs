@@ -56,7 +56,7 @@ pub static TOOLS: [Tool; 13] = [
     Tool {
         name: "calls",
         title: "Show who calls a function and what it calls",
-        description: "Ask this before you change a function of Pumpkin's core (crates/pumpkin-core). For a function: the places that call it and the functions it calls, from the compiled code, with file, line and the code there. A call is certain, or possible if it goes through a trait or a type parameter. For a file: its functions and who uses them from other files, which is where a change can break something else. The answer names the exact commit and says if your base differs or the map doesn't cover something.",
+        description: "Ask this before you change a function in Pumpkin's crates. For a function: the places that call it and the functions it calls, from the compiled code, with file, line and the code there. A call is certain, or possible if it goes through a trait or a type parameter. For a file: its functions and who uses them from other files, which is where a change can break something else. The answer names the exact commit and says if your base differs or the map doesn't cover something.",
         args: &[
             Arg {
                 name: "query",
@@ -287,7 +287,7 @@ mod tests {
     fn the_list_of_tools_is_the_known_one() -> Result<()> {
         assert_eq!(
             sha256(&serde_json::to_vec(&list())?),
-            "9de58fbb822bb3f2c7b6b81450ae8192314c8db434b53c5995e2f6b13156c28a"
+            "d474115a1a8205b1b046be029aae5a702555a97a47f21dc47ffcc939962cb9a3"
         );
         Ok(())
     }
@@ -417,7 +417,7 @@ mod tests {
         let sandbox = Sandbox::new()?;
         sandbox.git(&["tag", "1.0.0"])?;
         sandbox.run("pumpkin", &["update", "../data"])?;
-        // `calls` needs a compiled core and has its own tests.
+        // `calls` needs a compiled Pumpkin and has its own tests.
         for tool in TOOLS.iter().filter(|tool| tool.name != "calls") {
             let mut line = vec![tool.name];
             for arg in tool.args.iter().filter(|a| a.required) {

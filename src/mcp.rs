@@ -14,7 +14,7 @@ pub const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024
 
 /// What a client tells its model when it connects.
 pub const INSTRUCTIONS: &str = "\
-Facts from a compiled build of Pumpkin: which function of its core calls which, with file and line. \
+Facts from a compiled build of Pumpkin: which function of its server calls which, with file and line. \
 Finding and judging what matters is up to you. This server can't see your files.
 
 Before you edit, ask `calls` about each function or file you plan to change. \

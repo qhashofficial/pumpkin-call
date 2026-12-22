@@ -1,8 +1,10 @@
 //! A small core with its MIR, from the build of the map to the answer of the server.
 
+mod crates;
 mod small;
 
 use std::fs;
+use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
@@ -172,7 +174,7 @@ impl Core {
         write(FILE, SOURCE)?;
         write(&other, OTHER)?;
         let commit = sandbox.commit("feat: buckets (#2)")?;
-        let tree = sandbox.git(&["rev-parse", "HEAD:crates/pumpkin-core"])?;
+        let tree = sandbox.git(&["rev-parse", "HEAD:crates"])?;
         let core = Self {
             sandbox,
             commit,
@@ -184,13 +186,17 @@ impl Core {
 
     /// Updates the data with the map of `commit`.
     fn update(&self, commit: &str) -> Result<String> {
-        let mir = format!("{commit}.mir");
         let text = MIR.replace('$', FILE);
         let text = text.replace('%', &FILE.replace("bucket", "dispenser"));
-        fs::write(self.sandbox.path(&mir), text)?;
-        let mir = format!("../{mir}");
+        fs::create_dir_all(self.sandbox.path(commit))?;
+        fs::write(self.mir(commit), text)?;
+        let mir = format!("../{commit}");
         self.sandbox
             .run("pumpkin", &["update", "../data", "--mir", &mir])
+    }
+
+    fn mir(&self, commit: &str) -> PathBuf {
+        self.sandbox.path(commit).join("pumpkin-core.mir")
     }
 
     fn ask(&self, args: &[&str]) -> Result<String> {
@@ -224,7 +230,7 @@ Called from 5 places: 5 certain, 0 possible
   `fill(&self.world);`
 - crates/pumpkin-core/src/bucket.rs:12 in `Water::flow`
   `fn flow(&self) { fill(self.world); }`
-- crates/pumpkin-core/src/bucket.rs:17 in `bucket::tick` · in a task of its own
+- crates/pumpkin-core/src/bucket.rs:17 in `tick` · in a task of its own
   `fill(world);`
 
 Calls in 0 places: 0 certain, 0 possible
@@ -238,7 +244,7 @@ After you edit, check your git diff against these 5 callers.
 `Water::flow`  crates/pumpkin-core/src/bucket.rs:12-12
 
 Called from 1 place: 0 certain, 1 possible
-- crates/pumpkin-core/src/bucket.rs:15 in `bucket::tick` · possible, through a trait or a type parameter
+- crates/pumpkin-core/src/bucket.rs:15 in `tick` · possible, through a trait or a type parameter
 
 After you edit, check your git diff against the possible callers that apply.
 ";
@@ -265,7 +271,7 @@ crates/pumpkin-core/src/bucket.rs: 4 functions
 - 1 `fill`: 5 certain, 0 possible callers; from other files: dispenser.rs:2; callers hold mutex of Items
 - 5 `Player::use_bucket`: 1 certain, 0 possible callers; from other files: dispenser.rs:6
 - 12 `Water::flow`: 0 certain, 1 possible callers
-- 14 `bucket::tick`: 0 certain, 0 possible callers
+- 14 `tick`: 0 certain, 0 possible callers
 
 After you edit, check your git diff against the callers from other files.
 ";
@@ -290,10 +296,10 @@ Calls in 1 place: 1 certain, 0 possible
 fn the_answer_says_which_code_it_is_about() -> Result<()> {
     let core = Core::new()?;
     let start = format!("pumpkin master @ {} · committed ", core.commit);
-    let same = "Your base has the same code in this crate.\n";
+    let same = "Your base has the same code in `crates`.\n";
     let zeros = "0".repeat(40);
     let other = format!(
-        "is another commit. If `git rev-parse HEAD:crates/pumpkin-core` prints {}, the code",
+        "is another commit. If `git rev-parse HEAD:crates` prints {}, the code",
         core.tree
     );
     for (base, says) in [
@@ -326,7 +332,7 @@ fn what_the_map_does_not_have_is_said() -> Result<()> {
         ),
         (
             "crates/pumpkin-world/src/lib.rs:tick",
-            "it covers only crates/pumpkin-core, not crates/pumpkin-world",
+            "it does not cover crates/pumpkin-world, only pumpkin-core.",
         ),
         (
             "crates/pumpkin-core/src/cow.rs",
@@ -348,7 +354,7 @@ fn what_the_map_does_not_have_is_said() -> Result<()> {
 
     // Two functions of one name are both shown.
     let answer = core.ask(&["tick"])?;
-    for name in ["\n`bucket::tick`  ", "\n`Dispenser::tick`  "] {
+    for name in ["\n`tick`  ", "\n`Dispenser::tick`  "] {
         assert!(answer.contains(name), "{answer}");
     }
     for query in [
@@ -431,15 +437,16 @@ fn a_map_is_published_with_its_commit_or_not_at_all() -> Result<()> {
     assert!(core.ask(&["fill"])?.contains("5 certain"));
 
     // So it does with the map of another commit.
-    let old = format!("../{}.mir", core.commit);
+    let old = format!("../{}", core.commit);
     let old = ["update", "../data", "--mir", &old];
     let error = core.sandbox.fail("pumpkin", &old)?;
     let reason = format!("is not the MIR of {commit}");
     assert!(error.contains(&reason), "{error}");
 
     // And with one that has no calls.
-    let empty = format!("../{commit}.mir");
-    fs::write(core.sandbox.path("elsewhere").join(&empty), "")?;
+    let empty = format!("../{commit}");
+    fs::create_dir_all(core.sandbox.path(&commit))?;
+    fs::write(core.mir(&commit), "")?;
     let empty = ["update", "../data", "--mir", &empty];
     assert_eq!(
         core.sandbox.fail("pumpkin", &empty)?,
@@ -472,11 +479,10 @@ fn a_release_at_head_has_the_same_map() -> Result<()> {
     core.sandbox.git(&["tag", "1.0.0"])?;
     core.sandbox.run("pumpkin", &["update", "../data"])?;
     // Another map of the same commit replaces the one of both.
-    let mir = format!("{}.mir", core.commit);
-    let text = fs::read_to_string(core.sandbox.path(&mir))?;
+    let text = fs::read_to_string(core.mir(&core.commit))?;
     let text = text.replace("= Player::use_bucket(", "= Player::other(");
-    fs::write(core.sandbox.path(&mir), text)?;
-    let mir = format!("../{mir}");
+    fs::write(core.mir(&core.commit), text)?;
+    let mir = format!("../{}", core.commit);
     core.sandbox
         .run("pumpkin", &["update", "../data", "--mir", &mir])?;
     let index = core.index()?;
