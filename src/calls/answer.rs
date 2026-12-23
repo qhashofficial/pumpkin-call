@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use anyhow::{Result, bail};
 
-use super::{CallMap, Definition, Site};
+use super::{CallMap, Definition, Site, WITHOUT_PASSED};
 
 /// Calls shown of each direction when both are asked for.
 const SHORT: usize = 8;
@@ -158,6 +158,15 @@ fn bare(name: &str) -> String {
     out + rest
 }
 
+/// How many of `calls` only pass the function on.
+fn passes(calls: &[&Site], what: &str) -> String {
+    match calls.iter().filter(|site| site.passed).count() {
+        0 => String::new(),
+        1 => format!(", 1 of them only passes {what} on"),
+        count => format!(", {count} of them only pass {what} on"),
+    }
+}
+
 fn plural(count: usize, one: &str) -> String {
     let s = if count == 1 { "" } else { "s" };
     format!("{count} {one}{s}")
@@ -207,11 +216,18 @@ impl CallMap {
     /// The version, what the map covers and whether the caller works on the same code.
     fn header(&self, spec: &str, base: &str) -> String {
         let (commit, tree) = (&self.commit, &self.tree);
+        let missing = if self.has_passed() {
+            "Calls from plugins and in derived code can be missing. A function passed on as a value \
+             is listed where that happens, not where it is called later."
+        } else {
+            "Calls from plugins, in derived code and through function pointers can be missing. This \
+             older map does not have the places that pass a function on as a value, so search the \
+             source for its name too."
+        };
         let mut out = format!(
             "pumpkin {spec} @ {commit} · committed {} · calls sha256:{:.16}\n\
-             Covers the {} crates of the server as compiled, without tests. Calls from plugins, in \
-             derived code and through function pointers can be missing. `holds` names what the \
-             function itself has locked, not what its callers have.\n",
+             Covers the {} crates of the server as compiled, without tests. {missing} `holds` names \
+             what the function itself has locked, not what its callers have.\n",
             self.commit_date,
             self.sha256,
             self.crates.len()
@@ -233,6 +249,10 @@ impl CallMap {
             )
         };
         out
+    }
+
+    fn has_passed(&self) -> bool {
+        self.schema != WITHOUT_PASSED
     }
 
     fn find(&self, query: &str) -> Found {
@@ -388,9 +408,18 @@ impl CallMap {
         let near = |s: &Site| callers && s.file == definition.file;
         calls.sort_by_key(|s| (!s.certain, near(s), &s.file, s.line));
         let certain = calls.iter().filter(|s| s.certain).count();
-        let title = if callers { "Called from" } else { "Calls in" };
+        let (title, what) = if callers {
+            ("Called from", "it")
+        } else {
+            ("Calls in", "a function")
+        };
+        let passes = if self.has_passed() {
+            passes(&calls, what)
+        } else {
+            format!(", without those that only pass {what} on")
+        };
         let mut out = format!(
-            "\n{title} {}: {certain} certain, {} possible\n",
+            "\n{title} {}: {certain} certain, {} possible{passes}\n",
             plural(calls.len(), "place"),
             calls.len() - certain
         );
@@ -417,6 +446,9 @@ impl CallMap {
             };
             if !site.certain {
                 out.push_str(" · possible, through a trait or a type parameter");
+            }
+            if site.passed {
+                out.push_str(" · passed on as a value, not called here");
             }
             if site.task {
                 out.push_str(" · in a task of its own");
@@ -474,10 +506,11 @@ impl CallMap {
             let certain = certain.count();
             let _ = write!(
                 out,
-                "- {} `{}`: {certain} certain, {} possible callers",
+                "- {} `{}`: {certain} certain, {} possible callers{}",
                 definition.line,
                 short(&definition.name),
-                calls.len() - certain
+                calls.len() - certain,
+                passes(&calls, "it")
             );
             possible |= calls.iter().any(|s| !s.certain && s.file != file);
             if !outside.is_empty() {

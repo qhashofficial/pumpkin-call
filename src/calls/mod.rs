@@ -29,7 +29,9 @@ use crate::store::{git, unpack};
 pub use answer::answer;
 
 /// Bumped when the format or the meaning of a map changes.
-const SCHEMA: &str = "2";
+const SCHEMA: &str = "3";
+/// Its maps leave out the functions that are passed on. They can still be read.
+const WITHOUT_PASSED: &str = "2";
 /// The most bytes of JSON a map may hold.
 const MAX_JSON: u64 = 100_000_000;
 
@@ -71,7 +73,7 @@ pub struct Definition {
     unresolved: BTreeSet<(u32, String)>,
 }
 
-/// A place in the source that calls a function.
+/// A place in the source that calls a function or passes it on.
 #[derive(Serialize, Deserialize)]
 pub struct Site {
     /// The definition it is in.
@@ -82,6 +84,9 @@ pub struct Site {
     to: Vec<u32>,
     /// Whether it always reaches that one, or the MIR names only a trait or a parameter.
     certain: bool,
+    /// Whether the function is only a value there, which something else can call.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub passed: bool,
     code: String,
     /// What is locked during the call by the function it is in.
     locks: BTreeSet<String>,
@@ -157,7 +162,7 @@ pub fn path(data: &Path, commit: &str) -> PathBuf {
 impl CallMap {
     fn parse(json: &[u8]) -> Result<Self> {
         let mut map: Self = serde_json::from_slice(json)?;
-        if map.schema != SCHEMA {
+        if ![SCHEMA, WITHOUT_PASSED].contains(&map.schema.as_str()) {
             bail!("it has schema {:?} instead of {SCHEMA:?}", map.schema);
         }
         map.sha256 = sha256(json);

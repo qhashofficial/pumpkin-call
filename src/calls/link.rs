@@ -628,12 +628,6 @@ fn spawns(call: &Call) -> bool {
     !call.callee.starts_with('<') && SPAWN.contains(&last(&plain(&call.callee)))
 }
 
-/// Whether it only makes a value of a type or a variant, which has the same name.
-fn constructor(function: &Function) -> bool {
-    let name = plain(&function.name);
-    !function.constant && last(&name).starts_with(char::is_uppercase)
-}
-
 /// What a guard keeps locked.
 fn lock(guard: &str) -> String {
     let (guard, of) = guard.split_once('<').unwrap_or((guard, ""));
@@ -673,12 +667,14 @@ pub fn link(
     let closures = functions.iter().map(|f| f.name.as_str());
     let written: HashSet<&str> = closures.filter(|n| *n != outer(n)).map(outer).collect();
     for (at, function) in functions.iter().enumerate() {
-        let does = !function.calls.is_empty() || written.contains(function.name.as_str());
+        // A constant that only checks something has the panic as its one call.
+        let own = |call: &Call| !call.callee.starts_with("core::panicking::");
+        let does = function.calls.iter().any(own) || written.contains(function.name.as_str());
         if let Some((file, start)) = &function.start
             && (does || !function.constant)
             && !links.derived.contains(&at)
             && around(&function.name).is_none()
-            && !constructor(function)
+            && (function.constant || !names::constructor(&function.name))
             && !test(file)
         {
             let lines = sources.lines(file);
@@ -705,7 +701,7 @@ pub fn link(
     let mut definitions: Vec<Definition> = definitions.collect();
 
     let (tasks, locked) = (links.tasks(), links.around());
-    let mut sites: BTreeMap<(u32, String, u32, BTreeSet<u32>, bool), Site> = BTreeMap::new();
+    let mut sites: BTreeMap<_, Site> = BTreeMap::new();
     for function in functions {
         let Some(outer) = links.outer(function) else {
             continue;
@@ -739,13 +735,15 @@ pub fn link(
             }
             let code = (line as usize).checked_sub(1).and_then(|at| lines.get(at));
             let certain = found.certain && to.len() == 1;
-            let key = (from, span.file.to_string(), line, to.clone(), certain);
+            let file = span.file.to_string();
+            let key = (from, file, line, to.clone(), certain, call.passed);
             let site = sites.entry(key).or_insert_with(|| Site {
                 from,
                 file: clean(&span.file),
                 line,
                 to: to.into_iter().collect(),
                 certain,
+                passed: call.passed,
                 code: cut(&clean(code.map_or("", |l| l.trim())), CODE),
                 locks: BTreeSet::new(),
                 around: BTreeSet::new(),

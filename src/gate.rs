@@ -91,7 +91,9 @@ pub fn counts(graph: &Graph, calls: Option<&CallMap>) -> BTreeMap<String, usize>
     let mut counts = BTreeMap::new();
     if let Some(calls) = calls {
         counts.insert("compiled function".into(), calls.definitions.len());
-        counts.insert("compiled call".into(), calls.sites.len());
+        let passed = calls.sites.iter().filter(|site| site.passed).count();
+        counts.insert("compiled call".into(), calls.sites.len() - passed);
+        counts.insert("function passed on".into(), passed);
     }
     let nodes = graph.nodes.iter().map(|n| &n.kind);
     for kind in nodes.chain(graph.edges.iter().map(|e| &e.kind)) {

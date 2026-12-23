@@ -45,6 +45,11 @@ pub fn last(path: &str) -> &str {
     path.rsplit("::").next().unwrap_or(path)
 }
 
+/// Whether `path` only makes a value of a type or a variant, which has the same name.
+pub fn constructor(path: &str) -> bool {
+    last(&plain(path)).starts_with(char::is_uppercase)
+}
+
 /// `text` without these words and lifetimes at its start.
 fn without<'a>(mut text: &'a str, words: &[&str], lifetimes: bool) -> &'a str {
     loop {

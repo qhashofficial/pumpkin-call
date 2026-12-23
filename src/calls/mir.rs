@@ -1,5 +1,5 @@
-//! Reads the compiler's MIR as text: the calls of each function, where they are in the source,
-//! and the locks that are held at each of them.
+//! Reads the compiler's MIR as text: the calls of each function, the functions it passes on, where
+//! they are in the source, and the locks that are held at each of them.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::BufRead;
@@ -41,6 +41,8 @@ pub struct Function {
 
 pub struct Call {
     pub callee: String,
+    /// Whether it is no call: the function is a value here, which something else can call.
+    pub passed: bool,
     pub span: Option<Span>,
     /// Closures in the types or the arguments of the call.
     pub closures: Vec<Closure>,
@@ -52,6 +54,8 @@ struct Block {
     cleanup: bool,
     steps: Vec<String>,
     end: Option<(String, Option<Span>)>,
+    /// The functions that a step names, or the end, whose number is the one after the last step.
+    named: Vec<(usize, String, Option<Span>)>,
 }
 
 /// A function while its lines are read.
@@ -66,6 +70,8 @@ struct Body {
     blocks: Vec<Block>,
     /// The place of each block in `blocks`.
     numbers: HashMap<u32, usize>,
+    /// The line with the place of the constant that the next line is about.
+    constant: String,
 }
 
 struct Patterns {
@@ -102,7 +108,10 @@ impl Patterns {
                 r"((?:\w+::)*\w*(?:Mutex|RwLock\w*)Guard<|dashmap::(?:\w+::)*",
                 r"(?:Ref|RefMut|RefMulti|RefMutMulti|Entry|OccupiedEntry|VacantEntry|Iter|IterMut)<)",
             ))?,
-            span: Regex::new(r"// scope [0-9]+ at (\S+?):([0-9]+):([0-9]+): ([0-9]+):([0-9]+)")?,
+            span: Regex::new(concat!(
+                r"// (?:scope [0-9]+ at|\+ span:) ",
+                r"(\S+?):([0-9]+):([0-9]+): ([0-9]+):([0-9]+)",
+            ))?,
             closure: Regex::new(concat!(
                 r"\{(?:closure|async block|async closure|coroutine|async fn body)",
                 r"@([^:}]+):([0-9]+):([0-9]+): [0-9]+:[0-9]+\}",
@@ -244,6 +253,7 @@ impl Body {
             },
             blocks: Vec::new(),
             numbers: HashMap::new(),
+            constant: String::new(),
         }
     }
 
@@ -254,6 +264,7 @@ impl Body {
                 cleanup: block.get(2).is_some(),
                 steps: Vec::new(),
                 end: None,
+                named: Vec::new(),
             });
             return;
         }
@@ -271,10 +282,35 @@ impl Body {
             }
             return;
         };
-        if !line.starts_with("        ") || line.trim_start().starts_with("//") {
+        if !line.starts_with("        ") {
             return;
         }
+        let mut place = |line: &str| {
+            patterns.span.captures(line).map(|c| Span {
+                file: intern(files, &c[1]),
+                line: number(&c[2]),
+                last_line: number(&c[4]),
+                column: number(&c[3]),
+                end_column: number(&c[5]),
+            })
+        };
         let text = line.trim();
+        if text.starts_with("//") {
+            // The constants of a statement come below it, each with its place first.
+            if text.starts_with("// + span: ") {
+                line.clone_into(&mut self.constant);
+            } else if let Some(name) = function(text) {
+                let steps = block.steps.len();
+                let at = if block.end.is_some() {
+                    steps
+                } else {
+                    steps.saturating_sub(1)
+                };
+                let name = name.to_string();
+                block.named.push((at, name, place(&self.constant)));
+            }
+            return;
+        }
         let text = text.split_once("; // ").map_or(text, |(text, _)| text);
         let nothing = ["StorageLive", "PlaceMention", "FakeRead", "nop", "debug "];
         if text.is_empty() || text == "}" || nothing.iter().any(|n| text.starts_with(n)) {
@@ -286,13 +322,7 @@ impl Body {
                 self.guards.insert(field[1].to_string(), guard);
             }
         }
-        let span = patterns.span.captures(line).map(|c| Span {
-            file: intern(files, &c[1]),
-            line: number(&c[2]),
-            last_line: number(&c[4]),
-            column: number(&c[3]),
-            end_column: number(&c[5]),
-        });
+        let span = place(line);
         let ends = [
             "goto",
             "return",
@@ -303,6 +333,8 @@ impl Body {
         ];
         if text.contains(" -> [")
             || text.contains(" -> bb")
+            // A call that never returns.
+            || text.contains(" -> unwind ")
             || ends.iter().any(|end| text.starts_with(end))
         {
             block.end = Some((text.to_string(), span));
@@ -375,6 +407,28 @@ impl Body {
         note: bool,
     ) -> BTreeSet<String> {
         let block = &self.blocks[at];
+        let kinds = |held: &BTreeSet<String>| {
+            let kinds = held.iter().filter_map(|place| self.guards.get(place));
+            kinds.cloned().collect::<BTreeSet<String>>()
+        };
+        // The functions that a step or the end passes on, without the one that it calls.
+        let passed = |held: &BTreeSet<String>, number: usize, called: &str| {
+            let named = block.named.iter().filter(|(at, ..)| *at == number);
+            let mut named: Vec<_> = named.map(|(_, name, span)| (name, span)).collect();
+            if let Some(own) = named.iter().position(|(name, _)| *name == called) {
+                named.remove(own);
+            }
+            named.retain(|(name, _)| !names::constructor(name));
+            let calls = named.into_iter().map(|(name, span)| Call {
+                callee: name.clone(),
+                passed: true,
+                span: span.clone(),
+                closures: Vec::new(),
+                held: kinds(held),
+            });
+            calls.collect::<Vec<_>>()
+        };
+        let note = note && !block.cleanup;
         // What a statement or a call moves, and what it writes to.
         let step = |held: &mut BTreeSet<String>, text: &str, result: &str| {
             for moved in patterns.moved.captures_iter(text) {
@@ -387,7 +441,10 @@ impl Body {
                 }
             }
         };
-        for text in &block.steps {
+        for (number, text) in block.steps.iter().enumerate() {
+            if note {
+                self.function.calls.extend(passed(&held, number, ""));
+            }
             if let Some(ended) = patterns.ended.captures(text) {
                 held.remove(&found(&ended));
             } else {
@@ -416,14 +473,16 @@ impl Body {
         let Some((result, callee, arguments)) = call(text, patterns) else {
             return held;
         };
-        if note && !block.cleanup {
-            let kinds = held.iter().filter_map(|place| self.guards.get(place));
+        if note {
             self.function.calls.push(Call {
                 callee: callee.to_string(),
+                passed: false,
                 span: span.clone(),
                 closures: patterns.closures(&format!("{callee} {arguments}")),
-                held: kinds.cloned().collect(),
+                held: kinds(&held),
             });
+            let passed = passed(&held, block.steps.len(), callee);
+            self.function.calls.extend(passed);
         }
         step(&mut held, arguments, result.unwrap_or(""));
         held
@@ -476,6 +535,16 @@ fn without_texts(text: &str) -> String {
         }
     }
     out
+}
+
+/// The function that a constant is, from the line with its type and value.
+fn function(text: &str) -> Option<&str> {
+    let text = text.strip_prefix("// + const_: Const { ty: ")?;
+    // Only the type of a function starts like this and ends with a name.
+    let types = ["fn(", "for<", "unsafe ", "extern "];
+    types.iter().find(|start| text.starts_with(**start))?;
+    let (_, name) = text.rsplit_once("}, val: Value(")?;
+    name.strip_suffix(") }")
 }
 
 /// `_5 = f::<T>(arguments) -> [return: bb1, …]` as the result, what is called and the arguments.

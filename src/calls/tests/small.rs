@@ -22,7 +22,8 @@ fn function(head: &str, line: u32, locals: &[&str], blocks: &[(u32, &str)]) -> S
         let _ = writeln!(out, "    {local}");
     }
     for (number, (line, text)) in blocks.iter().enumerate() {
-        let goes = text.contains(" -> [") || text.ends_with("return");
+        let goes = [" -> [", " -> unwind "].iter().any(|to| text.contains(to));
+        let goes = goes || text.ends_with("return");
         let next = format!(" -> [return: bb{}, unwind continue]", number + 1);
         let next = if goes { "" } else { &next };
         let place = place(*line);
@@ -63,7 +64,8 @@ fn calls(map: &CallMap) -> Vec<String> {
         let to = to.collect::<Vec<_>>().join(", ");
         let around = site.around.iter().map(|lock| format!(" ({lock})"));
         let locks: String = locks.chain(around).collect();
-        format!("{} {sign} {to}{locks}", site.line)
+        let passed = if site.passed { " passed" } else { "" };
+        format!("{} {sign} {to}{locks}{passed}", site.line)
     });
     sites.collect()
 }
@@ -561,6 +563,163 @@ fn what_only_looks_like_the_one_is_not_certain() -> Result<()> {
     assert_eq!(found, expected);
     let answer = ask(&map, "uses", "callees")?;
     let says = "\n1 more call here could not be resolved: line 25 `last`\n";
+    assert!(answer.contains(says), "{answer}");
+    Ok(())
+}
+
+const PASSED: &str = "\
+fn ripe(crop: &Crop) -> bool {}
+trait Grow { fn grow(&self) {} }
+struct Seed(u32);
+fn harvest(field: &Field) {
+    field.first().is_some_and(ripe);
+    let near = field.lock();
+    near.iter().any(|row| row.all(ripe));
+    field.each(Grow::grow);
+    field.sizes().map(Seed);
+    let check = ripe;
+    ripe(run(ripe));
+    rot(ripe);
+}
+static CHECKS: [fn(&Crop) -> bool; 1] = [ripe];
+fn rot(check: fn(&Crop) -> bool) -> ! {}
+const SIZE: () = assert!(true);
+";
+
+/// What the compiler writes below a statement that names the function `path` at these columns.
+fn named(line: u32, columns: (u32, u32), path: &str) -> String {
+    let (from, to) = columns;
+    format!(
+        "\n                // mir::ConstOperand\
+         \n                // + span: {FILE}:{line}:{from}: {line}:{to}\
+         \n                // + const_: Const {{ ty: for<'a> fn(&'a Crop) -> bool {{{path}}}, val: Value({path}) }}"
+    )
+}
+
+/// The functions of `PASSED`.
+fn passed() -> Vec<String> {
+    let own = |head: &str, line| function(head, line, &[], &[(line, "return")]);
+    // The comments stand below the line of the statement.
+    let below = |text: String, line: &str, comments: &[String]| {
+        let end = text.find(line).map_or(0, |at| at + line.len());
+        let end = end + text[end..].find('\n').unwrap_or(0);
+        format!("{}{}{}", &text[..end], comments.concat(), &text[end..])
+    };
+    let guard = "let _4: std::sync::MutexGuard<'_, Field>;";
+    let mut harvest = function(
+        "harvest(_1: &Field) -> ()",
+        4,
+        &[guard],
+        &[
+            (5, "_3 = is_some_and::<fn {ripe}>(move _2, ripe)"),
+            (6, "_4 = lock()"),
+            (8, "_5 = each::<Crop>(copy _1, <Crop as Grow>::grow)"),
+            (9, "_6 = map::<u32>(copy _1, Seed)"),
+            (10, "_7 = ripe as fn(&Crop) -> bool\n_8 = run(ripe)"),
+            (11, "_9 = ripe(move _8)"),
+            (12, "_10 = rot(ripe) -> unwind continue"),
+        ],
+    );
+    for (line, comments) in [
+        (
+            "_3 = is",
+            &[
+                named(5, (19, 30), "is_some_and::<fn {ripe}>"),
+                named(5, (31, 35), "ripe"),
+            ][..],
+        ),
+        ("_4 = lock", &[named(6, (22, 26), "lock")]),
+        (
+            "_5 = each",
+            &[
+                named(8, (11, 15), "each::<Crop>"),
+                named(8, (16, 26), "<Crop as Grow>::grow"),
+            ],
+        ),
+        (
+            "_6 = map",
+            &[named(9, (19, 22), "map::<u32>"), named(9, (23, 27), "Seed")],
+        ),
+        ("_7 = ripe", &[named(10, (17, 21), "ripe")]),
+        (
+            "_8 = run",
+            &[named(11, (10, 13), "run"), named(11, (14, 18), "ripe")],
+        ),
+        ("_9 = ripe", &[named(11, (5, 9), "ripe")]),
+        (
+            "_10 = rot",
+            &[named(12, (5, 8), "rot"), named(12, (9, 13), "ripe")],
+        ),
+    ] {
+        harvest = below(harvest, line, comments);
+    }
+    let closure = function(
+        &format!("harvest::{{closure#0}}(_1: {{closure@{FILE}:7:21: 7:26}}) -> bool"),
+        7,
+        &[],
+        &[(7, "_0 = all(move _2, ripe)"), (7, "return")],
+    );
+    let checks = function("CHECKS", 14, &[], &[(14, "_1 = [ripe]\nreturn")]);
+    vec![
+        own("ripe(_1: &Crop) -> bool", 1),
+        own("Grow::grow(_1: &Self) -> ()", 2),
+        own("Seed(_1: u32) -> Seed", 3),
+        own("rot(_1: fn(&Crop) -> bool) -> !", 15),
+        function(
+            "SIZE",
+            16,
+            &[],
+            &[(
+                16,
+                "_1 = core::panicking::panic(const \"\") -> unwind continue",
+            )],
+        )
+        .replace("fn SIZE {", "const SIZE: () = {"),
+        harvest,
+        below(
+            closure,
+            "_0 = all",
+            &[named(7, (31, 34), "all"), named(7, (35, 39), "ripe")],
+        ),
+        below(checks, "_1 = [ripe]", &[named(14, (42, 46), "ripe")])
+            .replace("fn CHECKS {", "static CHECKS: [fn(&Crop) -> bool; 1] = {"),
+    ]
+}
+
+#[test]
+fn a_function_that_is_passed_on_is_listed_there() -> Result<()> {
+    let map = small(PASSED, &passed())?;
+    let expected = [
+        "14 = ripe:1 passed",
+        "5 = ripe:1 passed",
+        "7 = ripe:1 passed",
+        "8 ? Grow::grow:2 [mutex of Field] passed",
+        "10 = ripe:1 [mutex of Field] passed",
+        "11 = ripe:1 [mutex of Field]",
+        "11 = ripe:1 [mutex of Field] passed",
+        "12 = ripe:1 [mutex of Field] passed",
+        "12 = rot:15 [mutex of Field]",
+    ];
+    assert_eq!(calls(&map), expected);
+    // A check of the compiler is no function.
+    assert!(map.definitions.iter().all(|d| d.name != "SIZE"));
+    // Making a value of `Seed` is no call that could not be resolved.
+    let answer = ask(&map, "harvest", "callees")?;
+    assert!(!answer.contains("could not be resolved"), "{answer}");
+    let passes = "- line 5: `ripe` crates/pumpkin-core/src/bucket.rs:1 · passed on as a value, not called here\n";
+    assert!(answer.contains(passes), "{answer}");
+    assert!(
+        answer.contains(
+            "\nCalls in 8 places: 7 certain, 1 possible, 6 of them only pass a function on\n"
+        ),
+        "{answer}"
+    );
+
+    let answer = ask(&map, "ripe", "callers")?;
+    let says = "\nCalled from 7 places: 7 certain, 0 possible, 6 of them only pass it on\n";
+    assert!(answer.contains(says), "{answer}");
+    let answer = ask(&map, "bucket.rs", "")?;
+    let says = "- 1 `ripe`: 7 certain, 0 possible callers, 6 of them only pass it on;";
     assert!(answer.contains(says), "{answer}");
     Ok(())
 }
