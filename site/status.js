@@ -1,7 +1,7 @@
 // Decides what the page says about the data. It fetches nothing and never touches the page.
 
 const HOUR = 60 * 60;
-// GitHub starts its jobs every 15 minutes and later under load. This long means they stopped.
+// The server starts the jobs on GitHub every 15 minutes. This long without one means they stopped.
 const LATE = 2 * HOUR;
 // The step of the index workflow in which the checks run, at the end of the build.
 const CHECKS = "Update it";

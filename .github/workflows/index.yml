@@ -1,7 +1,8 @@
 name: Index
 
 # Keeps the graphs and the call maps on the `data` branch up to date with Pumpkin. A push to
-# another repository cannot start a workflow here, so this one looks every 15 minutes.
+# another repository cannot start a workflow here, so this one looks every 15 minutes. GitHub
+# starts a schedule hours late, so deploy/wake.sh starts it too.
 
 on:
   schedule:

@@ -1,0 +1,31 @@
+[Unit]
+Description=Start the workflows of the Pumpkin code map on time
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/pumpkin-callmap/current/wake.sh
+TimeoutStartSec=1min
+DynamicUser=yes
+LoadCredential=token:/etc/pumpkin-callmap/github-token
+
+MemoryMax=64M
+TasksMax=16
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+ProtectHome=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service

@@ -7,7 +7,9 @@ For Ubuntu 24.04 with nginx and certbot. The address stands in one place, `serve
 | `pumpkin-callmap.socket` | opens the Unix socket nginx talks to |
 | `pumpkin-callmap.service` | the server: no network, no write access, at most 4 GB and one core |
 | `pumpkin-callmap-fetch.service`, `.timer` | runs `fetch.sh` every two minutes |
+| `pumpkin-callmap-wake.service`, `.timer` | runs `wake.sh` every 15 minutes |
 | `fetch.sh` | downloads the `data` branch, checks every graph and call map, then switches to it |
+| `wake.sh` | starts the workflows Index and Probe on GitHub |
 | `nginx.conf` | certificate, rate limits, four addresses, no access log |
 
 ## Install
@@ -17,7 +19,7 @@ Point the name at the machine first. Then, in this directory, with the binary of
 ```
 # The program
 version=$(./pumpkin-callmap --version | cut -d ' ' -f 2)
-sudo install -Dt "/opt/pumpkin-callmap/$version" pumpkin-callmap fetch.sh
+sudo install -Dt "/opt/pumpkin-callmap/$version" pumpkin-callmap fetch.sh wake.sh
 sudo ln -sfn "$version" /opt/pumpkin-callmap/current
 
 # The graphs
@@ -49,6 +51,18 @@ sudo nginx -t && sudo systemctl reload nginx
 Check it from another machine: `scripts/verify.sh "https://$name/v1"`.
 
 Always run `nginx -t` before a reload. A broken file stops every site on the machine at its next start.
+
+## Start the workflows on time
+
+GitHub starts the runs of a schedule hours late. This machine can start them every 15 minutes. It needs a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for this repository only, with the permission Actions set to read and write. The token can start and stop workflows, but not change the code. Paste it when this asks for it:
+
+```
+sudo install -d -m 700 /etc/pumpkin-callmap
+sudo bash -c 'umask 077; read -rsp "Token: " token; echo "$token" > /etc/pumpkin-callmap/github-token'
+sudo systemctl enable --now pumpkin-callmap-wake.timer
+```
+
+`journalctl -u pumpkin-callmap-wake` says why GitHub refused, for example because the token has expired.
 
 ## Update
 

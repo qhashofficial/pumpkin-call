@@ -66,7 +66,7 @@ After a change to `src/serve.rs`, `src/endpoint.rs` or a tool, start `pumpkin-ca
 
 GitHub's API answers 60 requests an hour for each visitor, so a page asks it for commits and runs every five minutes, and every minute only while a build runs. Nothing is asked for in a hidden tab. Every value says when it was seen.
 
-`.github/workflows/probe.yml` runs `scripts/probe.sh` every 15 minutes and replaces the `status` branch. A failed check makes the run fail after the status is published. Until the endpoint passes for the first time, the site calls it "not online yet" and its checks don't make a run fail.
+`.github/workflows/probe.yml` runs `scripts/probe.sh` every 15 minutes and replaces the `status` branch. GitHub starts scheduled runs hours late, so `deploy/wake.sh` starts this workflow and Index from the server. A failed check makes the run fail after the status is published. Until the endpoint passes for the first time, the site calls it "not online yet" and its checks don't make a run fail.
 
 ## Publishing graphs
 
