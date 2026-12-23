@@ -12,7 +12,14 @@
 </head>
 <body>
 <header>
-  <p><a class="name" href="../">pumpkin-callmap</a> unofficial</p>
+  <a class="name" href="../">
+    <svg viewBox="0 34 298 204" aria-hidden="true">
+      <use href="../drawings.svg#pumpkin" color="transparent" x="50" y="4" width="186" height="180" stroke-width="1.5"/>
+      <use href="../drawings.svg#sheet" x="0" y="96" width="150" height="145" stroke-width="1.8" transform="rotate(-7 75 168)"/>
+      <use href="../drawings.svg#lens" x="154" y="88" width="142" height="137" stroke-width="1.9"/>
+    </svg>
+    pumpkin-callmap
+  </a>
   <nav aria-label="Site">
     <a href="../">Home</a>
     <a href="../status/">Status</a>
@@ -113,6 +120,16 @@ pumpkin-callmap fetch</code></pre>
           <tr><th scope="row"><code>diff</code></th><td>Changes from one version to another: counts first, then one <code>section</code> at a time</td></tr>
         </tbody>
       </table>
+      <p>For example, <code>calls</code> about <code>BoneMealItem::grow_crop</code>, shortened:</p>
+      <pre class="answer"><code>`BoneMealItem::grow_crop`  crates/pumpkin-core/src/item/items/bone_meal.rs:73-84
+
+Called from 3 places: 3 certain, 0 possible
+- crates/pumpkin-core/src/entity/ai/brain/behavior/work/use_bonemeal.rs:150 in `UseBonemeal::tick` · holds mutex of Vec
+  `&amp;&amp; BoneMealItem::grow_crop(&amp;mut inventory[index], tick.world, &amp;target_pos)`
+...
+Calls in 4 places: 4 certain, 0 possible
+- line 74: `World::get_block_and_state` crates/pumpkin-core/src/world/mod.rs:8992
+...</code></pre>
       <p>In an answer:</p>
       <ul>
         <li>The first line names the version, the commit and the hash of the map.</li>
@@ -152,7 +169,7 @@ pumpkin-callmap fetch</code></pre>
       <ul>
         <li>The map matches Pumpkin's code. Build it in a Pumpkin checkout and compare the hash with the one under <a href="../status/">Status</a>:
           <pre><code>pumpkin-callmap index --commit 0.3.0+26.4-26.70</code></pre></li>
-        <li>The call maps come from compiling Pumpkin on Linux. <a href="https://github.com/qhashofficial/pumpkin-callmap#check-it-yourself">The commands</a> run Pumpkin's build scripts and macros on your machine. Their hashes are in <a href="https://github.com/qhashofficial/pumpkin-callmap/blob/data/index.json">index.json</a>.</li>
+        <li>The call maps come from compiling Pumpkin on Linux. <a href="https://github.com/qhashofficial/pumpkin-callmap/blob/main/docs/check-it-yourself.md#build-the-call-map">The commands</a> run Pumpkin's build scripts and macros on your machine. Their hashes are in <a href="https://github.com/qhashofficial/pumpkin-callmap/blob/data/index.json">index.json</a>.</li>
         <li>The server answers like the tool on your machine. Ask both the same question about the same version. The text is identical.</li>
         <li>The project can't write to Pumpkin's repository. <a href="https://github.com/qhashofficial/pumpkin-callmap/blob/main/.github/workflows/index.yml">The jobs that build the maps</a> have only GitHub's built-in token, which works in this repository. In the job that compiles Pumpkin it has no rights.</li>
       </ul>

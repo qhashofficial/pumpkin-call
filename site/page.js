@@ -17,11 +17,12 @@ export const endpoint = await address();
 show("endpoint", Boolean(endpoint));
 if (endpoint) {
   for (const code of document.querySelectorAll('[data-if="endpoint"] code')) {
-    code.textContent = code.textContent.replace("{endpoint}", endpoint);
+    const place = code.querySelector("span") ?? code;
+    place.textContent = place.textContent.replace("{endpoint}", endpoint);
   }
 }
 
-for (const pre of document.querySelectorAll("pre")) {
+for (const pre of document.querySelectorAll("pre:not(.answer)")) {
   const button = create("button", "Copy", { type: "button" });
   button.addEventListener("click", async () => {
     await navigator.clipboard.writeText(pre.querySelector("code").textContent);
