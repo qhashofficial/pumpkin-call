@@ -43,6 +43,13 @@ It knows `master` and every release, and stores no questions and no IP addresses
 
 [Status](https://qhashofficial.github.io/pumpkin-callmap/status/) and [docs](https://qhashofficial.github.io/pumpkin-callmap/docs/), live:
 
+<a href="https://qhashofficial.github.io/pumpkin-callmap/">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/site-dark.png">
+  <img src="docs/images/site-light.png" alt="The site with the address to connect to and the state of every step">
+</picture>
+</a>
+
 ## Run it on your machine
 
 Needs git and Rust 1.99.
