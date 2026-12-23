@@ -67,7 +67,7 @@ pumpkin-callmap calls BoneMealItem::grow_crop
 
 ## What it can't do
 
-- `calls` covers all crates of the compiled server. It leaves out plugins, macros, tests, derived code, and function pointers. A new release can be without a call map for a while, and the answer says so.
+- `calls` covers all crates of the compiled server. It leaves out plugins, macros, tests and derived code. It lists where a function is passed on as a value, but not where that value is called later. A release can be without a call map or have an older one for a while, and the answer says so.
 - `calls` shows no guess as a fact. If a call is only possible, your commit is another one or the map doesn't cover something, the answer says so.
 - The other tools parse the source, so most macro output is missing.
 - It shows what is connected. For the reason, read the code it names and test in the game.

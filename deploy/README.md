@@ -84,7 +84,7 @@ If the new version reads another schema, restart later:
 
 ## Go back
 
-To an older program. It ignores the call maps:
+To an older program. It ignores the call maps, or refuses them if it only knows an older schema. Then go back to older graphs too:
 
 ```
 sudo ln -sfn <version> /opt/pumpkin-callmap/current

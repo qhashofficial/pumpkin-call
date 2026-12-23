@@ -486,6 +486,60 @@ fn a_map_is_published_with_its_commit_or_not_at_all() -> Result<()> {
 }
 
 #[test]
+fn an_older_map_says_what_it_does_not_have() -> Result<()> {
+    let core = Core::new()?;
+    core.sandbox.git(&["tag", "1.0.0"])?;
+    core.sandbox.run("pumpkin", &["update", "../data"])?;
+    assert!(!core.ask(&["fill"])?.contains("only pass"));
+
+    // The map as it was published before there was `passed`.
+    let path = super::path(&core.sandbox.path("data"), &core.commit);
+    let mut map = super::CallMap::load(&path)?;
+    let new = map.sha256.clone();
+    map.schema = "2".into();
+    map.save(&path)?;
+    let old = super::CallMap::load(&path)?.sha256;
+    let index = core.sandbox.path("data/index.json");
+    let text = fs::read_to_string(&index)?.replace(&new, &old);
+    let mut value: Value = serde_json::from_str(&text)?;
+    for graph in ["/master", "/releases/0"] {
+        let graph = value.pointer_mut(graph).and_then(Value::as_object_mut);
+        graph.context("a graph")?.remove("calls_schema");
+    }
+    fs::write(&index, value.to_string())?;
+    core.sandbox.run("elsewhere", &["verify-data", "../data"])?;
+    let answer = core.ask(&["fill"])?;
+    let says = "possible, without those that only pass it on\n";
+    assert!(answer.contains(says), "{answer}");
+    let says = "This older map does not have the places that pass a function on as a value";
+    assert!(answer.contains(says), "{answer}");
+
+    // The release keeps it next to a new map of `master`, and the index tells them apart.
+    let head = core
+        .sandbox
+        .git(&["commit", "--allow-empty", "-qm", "feat: third (#3)"])
+        .and_then(|_| core.sandbox.git(&["rev-parse", "HEAD"]))?;
+    let (mir, later) = (core.mir(&core.commit), core.sandbox.path("later"));
+    let mir = mir.parent().context("a directory")?;
+    fs::rename(mir, &later)?;
+    core.update(&head)?;
+    let index = core.index()?;
+    assert_eq!(index.releases[0].graph.calls, Some(old));
+    let schema = |graph: &crate::data::GraphFile| graph.calls_schema.clone();
+    assert_eq!(schema(&index.releases[0].graph).as_deref(), Some("2"));
+    assert_eq!(schema(&index.master.graph).as_deref(), Some(super::SCHEMA));
+    fs::rename(&later, mir)?;
+    core.sandbox.run("pumpkin", &UPDATE)?;
+    let index = core.index()?;
+    assert_eq!(index.releases[0].graph.calls, Some(new));
+    assert_eq!(
+        schema(&index.releases[0].graph),
+        schema(&index.master.graph)
+    );
+    Ok(())
+}
+
+#[test]
 fn a_release_at_head_has_the_same_map() -> Result<()> {
     let core = Core::new()?;
     core.sandbox.git(&["tag", "1.0.0"])?;

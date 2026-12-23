@@ -28,11 +28,11 @@ Pumpkin `master` at `782b55bc5813`, macOS on arm64, Rust 1.99.0.
 | Run | Time | Memory |
 | --- | --- | --- |
 | `scripts/mir.sh`, nothing compiled before | 474 s | 6.8 GB in the largest process |
-| `update --mir` | 30 s | 1.4 GB |
+| `update --mir` | 31 s | 1.4 GB |
 
-- The MIR of the 17 crates has 3.8 GB. Compiled twice here and once on Linux on arm64 with 4 cores and Rust 1.100.1, in 433 s, it gave the same call map.
-- The call map has 52,604 functions and 196,467 calls in 3.9 MB, SHA-256 `dbb8481d77572b67cc8b4f0934d2dde9da1dd40547ba6d279ed67b89d31bd09c`.
-- 1,869 calls have no known target: function pointers, closures, derived code, generic types and code of the standard library. The answer lists them.
+- The MIR of the 17 crates has 3.8 GB. Compiled twice here and once on Linux on arm64 with 4 cores and Rust 1.100.1, in 433 s, it gave the same calls.
+- The call map has 52,607 functions, 196,467 calls and 1,615 places that pass a function on as a value, in 4.0 MB, SHA-256 `5809122dc91ac30f7953563d851b16ed228de624f6007484f93e4416c0f714a2`.
+- 1,880 calls and passed functions have no known target: function pointers, closures, derived code, generic types and code of the standard library. The answer lists them.
 
 Compared with an answer key, read from the source of the core at places drawn with a fixed seed, without the map:
 
@@ -42,6 +42,16 @@ Compared with an answer key, read from the source of the core at places drawn wi
 | 81 calls in 25 functions | 80 | 1 | 0 |
 | 40 calls after a line that takes a lock: is it still held? | 40 | | 0 |
 | 15 calls of trait methods with a default or a blanket `impl` | 15 | | 0 |
+
+Compared with the compiler: 298 functions drawn with a fixed seed got `#[deprecated]`, and the places with that warning are the ones that use them. Imports, tools and calls of a function by itself don't count.
+
+| What | Functions |
+| --- | --- |
+| the same places, 5,385 in all | 291 |
+| in crates that the server doesn't have | 5 |
+| used by macros: the map has the line in the macro, the compiler the line that uses the macro | 2 |
+
+- The code of the 1,615 places has the name of the function in 1,601. The other 14 are `into`, which the map resolves to its `from`.
 
 Compared with a search in the text of all crates, for the 10,789 functions whose name exists only once:
 
@@ -80,6 +90,7 @@ The releases, each compiled from fresh sources:
 | 0.2.0+26.3-26.51 | 14 | 29,832 | 120,226 | 2.3 MB | 576 s |
 | 0.1.0-dev+26.2-26.45 | 11 | 27,757 | 112,480 | 2.2 MB | 734 s |
 
+- These maps don't have the places that pass a function on as a value yet. The answer says so.
 - 0.2.0 and 0.1.0-dev, compiled on Linux too, gave the same call maps.
 - The search in the text finds 20,781 to 33,722 of these calls too, and 56 to 99 that the map doesn't have: local closures with the name of a function, tests, and code that this build leaves out.
 - The server with `master` and all five releases takes 829 MB on Linux, 934 MB at most while it reads them.

@@ -74,6 +74,9 @@ pub struct GraphFile {
     /// SHA-256 of the JSON in `calls/<commit>.json.gz`, if this commit has a call map.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calls: Option<String>,
+    /// The schema of that map. A release with an older one than `master` gets a new map.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calls_schema: Option<String>,
 }
 
 /// Why a data directory or one of its graphs cannot be used.
@@ -239,7 +242,14 @@ impl GraphFile {
             commit_date: graph.meta["commit_date"].clone(),
             sha256: graph.sha256.clone(),
             calls: None,
+            calls_schema: None,
         }
+    }
+
+    pub fn with_calls(mut self, map: Option<&CallMap>) -> Self {
+        self.calls = map.map(|map| map.sha256.clone());
+        self.calls_schema = map.map(|map| map.schema().to_string());
+        self
     }
 
     /// Reads the call map from `dir`, if this commit has one, and checks it like the graph.

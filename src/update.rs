@@ -77,9 +77,9 @@ pub fn run(
             let _ = writeln!(done, "indexed {tag}");
             graph
         };
-        let mut graph = GraphFile::new(&graph);
-        let new = built.get(&commit).map(|map| map.sha256.clone());
-        graph.calls = new.or_else(|| mapped(&commit).map(|map| map.sha256));
+        let kept = mapped(&commit);
+        let calls = built.get(&commit).or(kept.as_ref());
+        let graph = GraphFile::new(&graph).with_calls(calls);
         releases.push(Release { tag, graph });
     }
 
@@ -98,8 +98,7 @@ pub fn run(
     for (commit, calls) in &built {
         calls.save(&calls::path(data, commit))?;
     }
-    let mut master = GraphFile::new(&graph);
-    master.calls = calls.map(|map| map.sha256.clone());
+    let master = GraphFile::new(&graph).with_calls(calls);
     let master = match last {
         Some(last) if last.graph == master => last.clone(),
         _ => Master {

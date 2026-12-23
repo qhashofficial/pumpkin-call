@@ -222,6 +222,7 @@ mod tests {
             commit_date: String::new(),
             sha256: String::new(),
             calls: None,
+            calls_schema: None,
         };
         Index {
             schema: String::new(),
@@ -290,6 +291,7 @@ mod tests {
                 commit_date: String::new(),
                 sha256: String::new(),
                 calls: None,
+                calls_schema: None,
             },
         };
         let mut previous = index(counts(&graph, None), 0);

@@ -160,6 +160,10 @@ pub fn path(data: &Path, commit: &str) -> PathBuf {
 }
 
 impl CallMap {
+    pub fn schema(&self) -> &str {
+        &self.schema
+    }
+
     fn parse(json: &[u8]) -> Result<Self> {
         let mut map: Self = serde_json::from_slice(json)?;
         if ![SCHEMA, WITHOUT_PASSED].contains(&map.schema.as_str()) {

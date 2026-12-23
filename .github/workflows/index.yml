@@ -14,7 +14,7 @@ on:
         type: boolean
         default: false
       build:
-        description: Build even if nothing changed, for the next release without a call map
+        description: Build even if nothing changed, for the next release without a new call map
         type: boolean
         default: false
 
@@ -76,10 +76,12 @@ jobs:
               "repos/$GITHUB_REPOSITORY/contents/index.json?ref=$previous" > index.json
             published=$(jq -r '.releases[], .master + {tag: "master"}, .tool + {tag: "pumpkin-callmap"} | "\(.tag) \(.commit)"' index.json | sort)
           fi
-          # Next to `master` one release without a call map, any of them, so that one that does not
-          # compile never keeps back the others. The disk has no room for the MIR of all.
+          # Next to `master` one release without a call map like the one of `master`, any of them, so
+          # that one that does not compile never keeps back the others. The disk has no room for the
+          # MIR of all.
           compile=$(jq -Rnc --arg master "$commit" --slurpfile index index.json '
-            [$index[0] | .releases[], .master | select(.calls?).commit] as $mapped |
+            [$index[0] | .master.calls_schema as $schema | .releases[], .master |
+              select(.calls? and .calls_schema == $schema).commit] as $mapped |
             [inputs | split(" ") | select(.[0] | test("^[0-9]")) | .[1]] - $mapped - [$master] | unique |
             [$master] + if . == [] then [] else [.[(now | floor) % length]] end' <<< "$now")
           echo "compile=$compile" >> "$GITHUB_OUTPUT"
