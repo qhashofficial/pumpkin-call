@@ -28,6 +28,8 @@ pub struct Server {
     data: PathBuf,
     releases: usize,
     upstream: Option<PathBuf>,
+    /// When the graph of `master` was last seen to be the newest.
+    newest_at: AtomicU64,
     live: RwLock<Arc<Live>>,
     /// Unix time.
     started_at: u64,
@@ -93,6 +95,7 @@ impl Server {
             data,
             releases,
             upstream,
+            newest_at: AtomicU64::new(0),
             live: RwLock::new(Arc::new(live)),
             started_at: now(),
             tools_hash: sha256(tools::list().to_string().as_bytes()),
@@ -108,6 +111,8 @@ impl Server {
     /// new list if there is something new.
     fn refresh(&self) -> Result<String, DataError> {
         let old = self.live();
+        // Sees that the graph is the newest also while nobody asks.
+        self.stale(&old);
         let new = Live::load(&self.data, self.releases, Some(&old))?;
         if new.index == old.index {
             return Ok(String::new());
@@ -120,11 +125,21 @@ impl Server {
     /// Whether the graph of `master` is too old to answer for it.
     fn stale(&self, live: &Live) -> bool {
         let master = &live.index.master;
-        now().saturating_sub(master.indexed_at) > WEEK
-            && self.upstream.as_ref().is_some_and(|file| {
-                let newest = fs::read_to_string(file).unwrap_or_default();
-                hex(newest.trim(), 40) && newest.trim() != master.graph.commit
-            })
+        let Some(file) = &self.upstream else {
+            return false;
+        };
+        let newest = fs::read_to_string(file).unwrap_or_default();
+        if newest.trim() == master.graph.commit {
+            self.newest_at.store(now(), Ordering::Relaxed);
+        }
+        // After a quiet week the first new commit still gets the time to be published.
+        let fresh = self
+            .newest_at
+            .load(Ordering::Relaxed)
+            .max(master.indexed_at);
+        hex(newest.trim(), 40)
+            && newest.trim() != master.graph.commit
+            && now().saturating_sub(fresh) > WEEK
     }
 
     fn serve_one(&self, listener: &Listener) {
@@ -456,6 +471,16 @@ mod tests {
         for version in ["1.2.0", &commit[..12]] {
             assert!(!ask(WEEK + 60, Some(&newer), version)?.1);
         }
+
+        // Nothing new for more than a week, and then a commit: the map was the newest until now.
+        fs::write(sandbox.path("upstream"), &commit)?;
+        let server = server(&sandbox)?;
+        server.refresh()?;
+        fs::write(sandbox.path("upstream"), &newer)?;
+        let arguments = json!({ "query": ASK[1], "ref": "master" });
+        assert!(!call(&server, "/v1", ASK[0], &arguments)?.1);
+        server.newest_at.store(now() - WEEK - 60, Ordering::Relaxed);
+        assert!(call(&server, "/v1", ASK[0], &arguments)?.1);
         Ok(())
     }
 
