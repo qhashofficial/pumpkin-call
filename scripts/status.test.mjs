@@ -67,6 +67,12 @@ test("each situation has its own headline and marks its step", () => {
   }
 });
 
+test("the name of a job shows a commit as short as everywhere else", () => {
+  const note = (changes) => describe(feeds(changes), address, now).steps.build.note;
+  assert.equal(note(runningIn([`Compile ${newer}`, "in_progress"])), "Compile bbbbbbb, began 5 minutes ago");
+  assert.equal(note(failedAt(`Compile ${newer}`)), "At “Compile bbbbbbb”, 5 minutes ago");
+});
+
 test("without an address the server is not online yet, and that is no failure", () => {
   const { steps, verdict } = describe(feeds({ status: status({ endpoint: null }), server: undefined }), null, now);
   assert.equal(steps.server.value, "Not online yet");

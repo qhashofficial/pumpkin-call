@@ -19,6 +19,8 @@ const count = (number, word) => `${digits.format(number)} ${word}${number === 1 
 const unix = (date) => Date.parse(date) / 1000;
 
 export const short = (commit) => commit.slice(0, 7);
+/** The name of a job or of its step, which can have a whole commit in it. */
+const brief = (name) => name.replace(/\b[0-9a-f]{40}\b/g, short);
 
 /** The time since `time` in words, such as "3 hours". Both times are in seconds. */
 function since(time, now) {
@@ -100,7 +102,7 @@ function build(run, jobs, now) {
     if (jobs.some(({ name, status }) => name === "Build the graphs" && status === "completed")) {
       return { ...step, state: "ok", value: "Done" };
     }
-    return { ...step, state: "busy", value: "Running", note: `${job?.name ?? "Starting"}, began ${when}` };
+    return { ...step, state: "busy", value: "Running", note: `${brief(job?.name ?? "Starting")}, began ${when}` };
   }
   const failed = jobs.find(({ failed }) => failed)?.failed;
   if (run.conclusion === "success" || failed === CHECKS) {
@@ -117,7 +119,7 @@ function build(run, jobs, now) {
     ...step,
     state: "bad",
     value: "Failed",
-    note: failed ? `At “${failed}”, ${when}` : `Run #${number}, ${when}`,
+    note: failed ? `At “${brief(failed)}”, ${when}` : `Run #${number}, ${when}`,
     log: id,
     problem: { title: "The last build failed", detail: "The old map stays online." },
   };
