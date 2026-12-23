@@ -191,10 +191,13 @@ impl Index {
         )
     }
 
-    /// The graph with this name, or of the commit that starts with these 7 or more digits.
+    /// The graph with this name, or of the commit that starts with these 7 or more digits. A
+    /// release has the versions of the game behind a `+`, which can be left out.
     pub fn find(&self, name: &str) -> Option<&GraphFile> {
+        let short = |version: &str| version.split_once('+').is_some_and(|(of, _)| of == name);
         self.versions()
             .find(|(version, _)| *version == name)
+            .or_else(|| self.versions().find(|(version, _)| short(version)))
             .or_else(|| {
                 self.versions()
                     .find(|(_, graph)| name.len() >= 7 && graph.commit.starts_with(name))
@@ -334,6 +337,22 @@ mod tests {
         assert!(error.contains("have schema 999"), "{error}");
         let error = sandbox.fail("elsewhere", &["verify-data", "."])?;
         assert!(error.starts_with("no published graphs in "), "{error}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_release_is_found_without_the_versions_of_the_game() -> Result<()> {
+        let sandbox = published()?;
+        let mut index = Index::open(&sandbox.path("data"))?;
+        index.releases[0].tag = "1.0.0+26.3-26.51".into();
+        let release = index.releases[0].graph.commit.clone();
+        for name in ["1.0.0", "1.0.0+26.3-26.51"] {
+            let found = index.find(name).map(|graph| &graph.commit);
+            assert_eq!(found, Some(&release), "{name}");
+        }
+        for name in ["1.0", "1.0.0+", "1.0.0+26.3", ""] {
+            assert!(index.find(name).is_none(), "{name}");
+        }
         Ok(())
     }
 
