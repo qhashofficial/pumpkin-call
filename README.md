@@ -55,12 +55,12 @@ pumpkin-callmap calls BoneMealItem::grow_crop
 
 - MCP: `claude mcp add pumpkin-callmap -- pumpkin-callmap mcp`, or `codex mcp add` with the same arguments
 - Your own server: [deploy/](deploy/README.md)
-- In a Pumpkin checkout it reads your working tree, uncommitted changes included. Only `calls` answers about `master` there. With `--base` and your commit it says if the code can differ.
+- In a Pumpkin checkout it reads your working tree, uncommitted changes included. Only `calls` answers about the published version there. With `--base` and your commit it says if the code can differ.
 - `--ref` picks a release, a branch or a commit, and `--help` lists all commands.
 
 ## What it can't do
 
-- `calls` covers all crates of the compiled server. It leaves out plugins, macros, tests, derived code, function pointers and releases without a call map.
+- `calls` covers all crates of the compiled server. It leaves out plugins, macros, tests, derived code, and function pointers. A new release can be without a call map for a while, and the answer says so.
 - `calls` shows no guess as a fact. If a call is only possible, your commit is another one or the map doesn't cover something, the answer says so.
 - The other tools parse the source, so most macro output is missing.
 - It shows what is connected. For the reason, read the code it names and test in the game.
@@ -72,14 +72,14 @@ Every call, event, config key and command comes with its file and line, so you c
 
 - The program and the server run nothing from Pumpkin and have no HTTP client. `fetch` is a `git clone`.
 - [GitHub Actions](.github/workflows/index.yml) builds the maps. The same commit gives the same SHA-256 on your machine: `pumpkin-callmap index --commit <commit>`.
-- The call map behind `calls` needs a compile of Pumpkin, which runs its build scripts and macros and downloads Minecraft's server from Mojang. GitHub Actions does that in a job of its own without permissions.
+- The call maps behind `calls` need a compile of Pumpkin, which runs its build scripts and macros and downloads Minecraft's server from Mojang. GitHub Actions does that in a job of its own without permissions.
 
 To build the call map yourself, with a Pumpkin checkout without changes in `../Pumpkin`:
 
 ```
 scripts/mir.sh ../Pumpkin ../mir
 cd ../Pumpkin
-pumpkin-callmap update ../map --mir ../mir/$(git rev-parse HEAD)
+pumpkin-callmap update ../map --mir ../mir
 pumpkin-callmap calls BoneMealItem::grow_crop --data ../map
 ```
 

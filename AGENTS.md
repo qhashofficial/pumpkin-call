@@ -70,11 +70,11 @@ GitHub's API answers 60 requests an hour for each visitor, so a page asks it for
 
 ## Publishing graphs
 
-`index.json` on the `data` branch names the commit of each version and the SHA-256 of its files: `graphs/<commit>.json.gz`, and `calls/<commit>.json.gz` in the optional field `calls`. The call map comes from the MIR of the server's crates. `scripts/mir.sh` writes it, and `pumpkin-callmap update --mir <commit>` reads it.
+`index.json` on the `data` branch names the commit of each version and the SHA-256 of its files: `graphs/<commit>.json.gz`, and `calls/<commit>.json.gz` in the optional field `calls`. A call map comes from the MIR of the server's crates. `scripts/mir.sh` writes it to `<dir>/<commit>`, and `pumpkin-callmap update --mir <dir>` reads it.
 
-`.github/workflows/index.yml` compares Pumpkin's `master`, its release tags and the newest commit here with `index.json` on the `data` branch. If one of them is new, one job compiles Pumpkin, the next runs `pumpkin-callmap update` with the MIR, and the last replaces the branch with one new commit. The schedule works in a public repository only. You can start a run by hand at any time.
+`.github/workflows/index.yml` compares Pumpkin's `master`, its release tags and the newest commit here with `index.json` on the `data` branch. If one of them is new, one job compiles `master` and a release without a call map, the next runs `pumpkin-callmap update` with the MIR, and the last replaces the branch with one new commit. The schedule works in a public repository only. You can start a run by hand at any time.
 
-Only `master` gets a new call map. A release has one if its commit was `master` with one. A graph and its call map are published together: an update without a call map is refused if the last one had it, and so is one that lost more than a fifth of its functions or calls.
+A release gets its call map once, and one release at most in a run. If an old one does not compile, the rest is published without it. The graph of `master` and its call map are published together: an update without a call map is refused if the last one had it, and so is one that lost more than a fifth of its functions or calls.
 
 A run that ends with "nothing is published" lists its reasons. Look at the last commits and tags of Pumpkin first:
 

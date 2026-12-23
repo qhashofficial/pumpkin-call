@@ -113,8 +113,8 @@ fn cli() -> Command {
                         .help("Publish even if much of what the last run published is gone."),
                 )
                 .arg(Arg::new("mir").long("mir").value_name("DIR").help(
-                    "Build the call map of HEAD from <commit>, a directory with the MIR of each \
-                     crate of the server, <crate>.mir.",
+                    "Build the call maps of HEAD and of releases from <commit>/<crate>.mir in this \
+                     directory, where scripts/mir.sh writes them.",
                 )),
         )
 }
@@ -211,7 +211,7 @@ fn run(dir: &Path, cache: &Path, matches: &ArgMatches) -> Result<String> {
         }
         "update" => {
             let (repo, data) = (store::checkout(dir)?, dir.join(given("dir")));
-            let mir = option("mir").map(|file| dir.join(file));
+            let mir = option("mir").map(|mir| dir.join(mir));
             update::run(&store, &repo, &data, mir.as_deref(), flag("accept-loss"))
         }
         _ => {

@@ -38,10 +38,11 @@ function versions({ master, releases }) {
   fill(
     "versions",
     "tr",
-    newest.map(({ tag, commit, commit_date, sha256 }) => [
+    newest.map(({ tag, commit, commit_date, sha256, calls }) => [
       create("th", tag, { scope: "row" }),
       create("td", create("a", short(commit), { href: commitUrl(commit) })),
       create("td", create("time", day.format(new Date(commit_date)), { datetime: commit_date })),
+      create("td", calls ? "Yes" : "No"),
       create("td", create("code", sha256), { class: "wide" }),
     ]),
   );

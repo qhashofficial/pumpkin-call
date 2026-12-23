@@ -1,6 +1,6 @@
 name: Index
 
-# Keeps the graphs and the call map on the `data` branch up to date with Pumpkin. A push to
+# Keeps the graphs and the call maps on the `data` branch up to date with Pumpkin. A push to
 # another repository cannot start a workflow here, so this one looks every 15 minutes.
 
 on:
@@ -12,6 +12,10 @@ on:
         description: Publish even if much of what the last run published is gone
         type: boolean
         default: false
+      build:
+        description: Build even if nothing changed, for the next release without a call map
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,7 +23,7 @@ permissions:
 # Runs that only look wait for each other. One with a choice does not wait, because the next one
 # that looks would take its place. Only one of two at the same time can publish.
 concurrency:
-  group: ${{ github.workflow }}-${{ inputs.accept-loss || 'look' }}
+  group: ${{ github.workflow }}-${{ inputs.accept-loss || inputs.build || 'look' }}
   cancel-in-progress: false
 
 defaults:
@@ -43,12 +47,14 @@ jobs:
     outputs:
       changed: ${{ steps.compare.outputs.changed }}
       commit: ${{ steps.compare.outputs.commit }}
+      compile: ${{ steps.compare.outputs.compile }}
       previous: ${{ steps.compare.outputs.previous }}
     steps:
       - name: Compare Pumpkin and this commit with the published index
         id: compare
         env:
           GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ inputs.build && 'yes' || '' }}
         run: |
           # An annotated tag comes in two lines, and the second has the commit. A name with other
           # characters gets no graph, so it would look new every time.
@@ -63,12 +69,20 @@ jobs:
           previous=$(git ls-remote "$repository" refs/heads/data | cut -f1)
           echo "previous=$previous" >> "$GITHUB_OUTPUT"
           published=
+          echo '{"releases": []}' > index.json
           if [ -n "$previous" ]; then
-            published=$(gh api --header "Accept: application/vnd.github.raw+json" \
-              "repos/$GITHUB_REPOSITORY/contents/index.json?ref=$previous" |
-              jq -r '.releases[], .master + {tag: "master"}, .tool + {tag: "pumpkin-callmap"} | "\(.tag) \(.commit)"' | sort)
+            gh api --header "Accept: application/vnd.github.raw+json" \
+              "repos/$GITHUB_REPOSITORY/contents/index.json?ref=$previous" > index.json
+            published=$(jq -r '.releases[], .master + {tag: "master"}, .tool + {tag: "pumpkin-callmap"} | "\(.tag) \(.commit)"' index.json | sort)
           fi
-          if diff <(echo "$published") <(echo "$now"); then
+          # Next to `master` one release without a call map, any of them, so that one that does not
+          # compile never keeps back the others. The disk has no room for the MIR of all.
+          compile=$(jq -Rnc --arg master "$commit" --slurpfile index index.json '
+            [$index[0] | .releases[], .master | select(.calls?).commit] as $mapped |
+            [inputs | split(" ") | select(.[0] | test("^[0-9]")) | .[1]] - $mapped - [$master] | unique |
+            [$master] + if . == [] then [] else [.[(now | floor) % length]] end' <<< "$now")
+          echo "compile=$compile" >> "$GITHUB_OUTPUT"
+          if diff <(echo "$published") <(echo "$now") && [ -z "$BUILD" ]; then
             echo "Nothing changed."
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -79,14 +93,20 @@ jobs:
   # update: a new version of this program can make another map of the same commit, and a new
   # release without a new `master` is rare.
   compile:
-    name: Compile Pumpkin
+    name: Compile ${{ matrix.commit }}
     needs: check
     if: needs.check.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions: {}
+    strategy:
+      fail-fast: false
+      matrix:
+        commit: ${{ fromJSON(needs.check.outputs.compile) }}
+    # `master` goes out without the call map of an old release.
+    continue-on-error: ${{ matrix.commit != needs.check.outputs.commit }}
     env:
-      COMMIT: ${{ needs.check.outputs.commit }}
+      COMMIT: ${{ matrix.commit }}
     steps:
       - name: Get the source of Pumpkin and the script for its MIR
         run: |
@@ -95,9 +115,13 @@ jobs:
           git show FETCH_HEAD:scripts/mir.sh > "$RUNNER_TEMP/mir.sh"
           git fetch --quiet --depth 1 "$PUMPKIN" "$COMMIT"
           git checkout --quiet FETCH_HEAD
+          # 0.1.0 has the interface of its plugins in one.
+          git submodule --quiet update --init --depth 1
       - name: Get the Rust version that Pumpkin asks for
         run: rustup update --no-self-update && rustup toolchain install
       - name: Write the MIR of the server
+        # Before the limit of the job, which would also stop the jobs after it.
+        timeout-minutes: 100
         run: |
           chmod +x "$RUNNER_TEMP/mir.sh"
           "$RUNNER_TEMP/mir.sh" . "$RUNNER_TEMP/mir"
@@ -105,7 +129,7 @@ jobs:
           df -h "$RUNNER_TEMP"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mir
+          name: mir-${{ matrix.commit }}
           path: ${{ runner.temp }}/mir
           if-no-files-found: error
           retention-days: 1
@@ -138,8 +162,30 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: mir
-          path: ${{ runner.temp }}/mir
+          name: mir-${{ needs.check.outputs.commit }}
+          path: ${{ runner.temp }}/master
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: fromJSON(needs.check.outputs.compile)[1]
+        id: release
+        # A release that did not compile has none.
+        continue-on-error: true
+        with:
+          name: mir-${{ fromJSON(needs.check.outputs.compile)[1] }}
+          path: ${{ runner.temp }}/release
+      - name: Take from each job only the MIR of its commit
+        env:
+          COMMIT: ${{ needs.check.outputs.commit }}
+          RELEASE: ${{ fromJSON(needs.check.outputs.compile)[1] }}
+          DOWNLOADED: ${{ steps.release.outcome }}
+        run: |
+          mkdir "$RUNNER_TEMP/mir"
+          mv "$RUNNER_TEMP/master/$COMMIT" "$RUNNER_TEMP/mir/"
+          # Part of a release would make a call map with holes.
+          if [ "$DOWNLOADED" = success ]; then
+            mv "$RUNNER_TEMP/release/$RELEASE" "$RUNNER_TEMP/mir/"
+          fi
+          rm -rf "$RUNNER_TEMP/release"
+          df -h "$RUNNER_TEMP"
       - name: Get the source of Pumpkin
         run: git clone --quiet --no-checkout "$PUMPKIN" "$RUNNER_TEMP/pumpkin"
       - name: Update it
@@ -152,7 +198,7 @@ jobs:
           cd "$RUNNER_TEMP/pumpkin"
           git checkout --quiet --detach "$COMMIT"
           "$GITHUB_WORKSPACE/target/release/pumpkin-callmap" update "$GITHUB_WORKSPACE/data" \
-            --mir "$RUNNER_TEMP/mir/$COMMIT" ${ACCEPT_LOSS:+--accept-loss}
+            --mir "$RUNNER_TEMP/mir" ${ACCEPT_LOSS:+--accept-loss} | sed 's/^no call map of /::warning::&/'
           cd "$GITHUB_WORKSPACE/data"
           # Without a published branch there is no repository here, and everything is new.
           if [ ! -e .git ] || [ -n "$(git status --porcelain)" ]; then

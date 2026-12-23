@@ -87,7 +87,7 @@ pumpkin-callmap fetch</code></pre>
       <ul>
         <li><code>ref</code> picks a release. Without it you get <code>master</code>.</li>
         <li>On your machine <code>ref</code> also takes a branch or a commit. In a Pumpkin checkout you get your working tree without it, uncommitted changes included.</li>
-        <li><code>calls</code> answers about <code>master</code>, and about a release only if it was <code>master</code> with a call map. Give it your commit as <code>base</code>, and it says if your code can differ.</li>
+        <li><code>calls</code> answers about <code>master</code> and the releases. Give it your commit as <code>base</code>, and it says if your code can differ.</li>
       </ul>
       <pre><code>pumpkin-callmap fires PlayerInteractEvent --ref 0.3.0+26.4-26.70</code></pre>
     </section>
@@ -124,7 +124,7 @@ pumpkin-callmap fetch</code></pre>
     <section id="limits">
       <h2>What it can't do</h2>
       <ul>
-        <li><code>calls</code> covers all crates of the compiled server. It leaves out plugins, macros, tests, derived code, function pointers and <a href="#versions">releases without a call map</a>.</li>
+        <li><code>calls</code> covers all crates of the compiled server. It leaves out plugins, macros, tests, derived code, and function pointers. A new release can be without a call map for a while, and the answer says so.</li>
         <li><code>calls</code> shows no guess as a fact. If a call is only possible, your commit is another one or the map doesn't cover something, the answer says so.</li>
         <li>The other tools parse the source, so most macro output is missing.</li>
         <li>It shows what is connected. For the reason, read the code it names and test in the game.</li>
@@ -152,7 +152,7 @@ pumpkin-callmap fetch</code></pre>
       <ul>
         <li>The map matches Pumpkin's code. Build it in a Pumpkin checkout and compare the hash with the one under <a href="../status/">Status</a>:
           <pre><code>pumpkin-callmap index --commit 0.3.0+26.4-26.70</code></pre></li>
-        <li>The call map comes from compiling Pumpkin on Linux. <a href="https://github.com/qhashofficial/pumpkin-callmap#check-it-yourself">The commands</a> run Pumpkin's build scripts and macros on your machine. Its hash is in <a href="https://github.com/qhashofficial/pumpkin-callmap/blob/data/index.json">index.json</a>.</li>
+        <li>The call maps come from compiling Pumpkin on Linux. <a href="https://github.com/qhashofficial/pumpkin-callmap#check-it-yourself">The commands</a> run Pumpkin's build scripts and macros on your machine. Their hashes are in <a href="https://github.com/qhashofficial/pumpkin-callmap/blob/data/index.json">index.json</a>.</li>
         <li>The server answers like the tool on your machine. Ask both the same question about the same version. The text is identical.</li>
         <li>The project can't write to Pumpkin's repository. <a href="https://github.com/qhashofficial/pumpkin-callmap/blob/main/.github/workflows/index.yml">The jobs that build the maps</a> have only GitHub's built-in token, which works in this repository. In the job that compiles Pumpkin it has no rights.</li>
       </ul>

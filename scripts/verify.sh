@@ -74,7 +74,7 @@ jq -nc --argjson count "$count" --argjson seed "$seed" --slurpfile graphs "$work
   def pick($number): .[$number % length];
   { fires: ["event"], packet: ["java_packet", "bedrock_packet"], wit: ["wit_function", "wit_type"],
     config: ["config"], command: ["command"], data: ["data_table"], calls: ["compiled"] } as $kinds
-  # Old releases lack some kinds, and most versions have no call map.
+  # Old releases lack some kinds, and a version can be without a call map.
   | ($graphs | map(.names | keys[]) | unique) as $there
   | def kinds: $kinds[.] // ($there - ["compiled"]) | map(select(IN($there[])));
   $tools[0].result.tools | map(select(.name | kinds != []))

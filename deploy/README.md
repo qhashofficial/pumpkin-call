@@ -60,7 +60,7 @@ sudo systemctl restart pumpkin-callmap.service
 
 The socket stays open, so requests wait for the new process.
 
-A version with the tool `calls` also serves graphs without a call map. The tool then says that there is none. A call map takes 1.6 MB on the disk and about 35 MB of memory.
+A version with the tool `calls` also serves graphs without a call map. The tool then says that there is none. A call map takes about 4 MB on the disk and 110 MB of memory.
 
 If the new version reads another schema, restart later:
 

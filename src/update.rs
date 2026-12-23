@@ -2,13 +2,13 @@
 //! `HEAD`, a report for each commit `HEAD` gained since the last run, and the reports between
 //! releases.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 
 use crate::calls::{self, CallMap};
 use crate::data::{
@@ -26,9 +26,9 @@ const REPORTS: usize = 40;
 const LOG: usize = 500;
 const LISTED: usize = 30;
 
-/// Updates `data` from the checkout `repo` and returns what it did. `mir` is a directory with the
-/// MIR of `HEAD`, for its call map. Losing much of what the last run published is an error unless it is
-/// accepted.
+/// Updates `data` from the checkout `repo` and returns what it did. `mir` has a directory with the
+/// MIR of a commit for each call map to build, of `HEAD` or of a release. Losing much of what the
+/// last run published is an error unless it is accepted.
 pub fn run(
     store: &Store,
     repo: &Path,
@@ -49,17 +49,26 @@ pub fn run(
         file.map(|file| file.open(data)).transpose()
     };
 
+    let mut tags = Vec::new();
+    for tag in store::release_tags(repo)?.into_iter().filter(|t| plain(t)) {
+        let commit = git(repo, &["rev-parse", &format!("{tag}^{{commit}}")])?;
+        tags.push((tag, commit));
+    }
+
+    let built = match mir {
+        Some(mir) => map_calls(repo, mir, &head, &tags, &mut done)?,
+        None => HashMap::new(),
+    };
     // A call map stays with its commit, also when that becomes a release.
-    let calls = mir.map(|mir| calls::build(repo, &head, mir)).transpose()?;
     let mapped = |commit: &str| -> Option<CallMap> {
         let file = previous.as_ref()?.find(commit)?;
         file.open_calls(data).ok().flatten()
     };
-    let calls = calls.or_else(|| mapped(&head));
+    let kept = mapped(&head);
+    let calls = built.get(&head).or(kept.as_ref());
 
     let mut releases = Vec::new();
-    for tag in store::release_tags(repo)?.into_iter().filter(|t| plain(t)) {
-        let commit = git(repo, &["rev-parse", &format!("{tag}^{{commit}}")])?;
+    for (tag, commit) in tags {
         let graph = if let Some(graph) = stored(&commit)? {
             graph
         } else {
@@ -69,11 +78,8 @@ pub fn run(
             graph
         };
         let mut graph = GraphFile::new(&graph);
-        graph.calls = if commit == head {
-            calls.as_ref().map(|map| map.sha256.clone())
-        } else {
-            mapped(&commit).map(|map| map.sha256)
-        };
+        let new = built.get(&commit).map(|map| map.sha256.clone());
+        graph.calls = new.or_else(|| mapped(&commit).map(|map| map.sha256));
         releases.push(Release { tag, graph });
     }
 
@@ -85,21 +91,21 @@ pub fn run(
     }
     let graph = known.map_or_else(|| store.built(repo, &head), Ok)?;
     let replaced = previous.as_ref().filter(|_| !accept_loss);
-    gate::check(&graph, calls.as_ref(), &releases, replaced)?;
+    gate::check(&graph, calls, &releases, replaced)?;
     if new {
         graph.save(&graph_path(data, &head))?;
     }
-    if let Some(calls) = calls.as_ref().filter(|_| mir.is_some()) {
-        calls.save(&calls::path(data, &head))?;
+    for (commit, calls) in &built {
+        calls.save(&calls::path(data, commit))?;
     }
     let mut master = GraphFile::new(&graph);
-    master.calls = calls.as_ref().map(|map| map.sha256.clone());
+    master.calls = calls.map(|map| map.sha256.clone());
     let master = match last {
         Some(last) if last.graph == master => last.clone(),
         _ => Master {
             graph: master,
             indexed_at: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
-            counts: gate::counts(&graph, calls.as_ref()),
+            counts: gate::counts(&graph, calls),
             warnings: graph.warnings.len(),
         },
     };
@@ -134,6 +140,41 @@ pub fn run(
     index.write(data)?;
     remove_old_graphs(data, &index)?;
     Ok(done)
+}
+
+/// The call maps of `head` and of the releases `tags` that have a directory in `mir`. That an old
+/// release has none is no reason to keep back a new `master`.
+fn map_calls(
+    repo: &Path,
+    mir: &Path,
+    head: &str,
+    tags: &[(String, String)],
+    done: &mut String,
+) -> Result<HashMap<String, CallMap>> {
+    let mut built = HashMap::new();
+    if mir.join(head).is_dir() {
+        built.insert(head.to_string(), calls::build(repo, head, mir)?);
+    }
+    for (tag, commit) in tags.iter().filter(|(_, c)| c != head) {
+        if mir.join(commit).is_dir() {
+            match calls::build(repo, commit, mir) {
+                Ok(map) => {
+                    let _ = writeln!(done, "mapped the calls of {tag}");
+                    built.insert(commit.clone(), map);
+                }
+                Err(error) => {
+                    let _ = writeln!(done, "no call map of {tag}: {error:#}");
+                }
+            }
+        }
+    }
+    if built.is_empty() {
+        bail!(
+            "{} has no MIR to use of HEAD or of a release\n{done}",
+            mir.display()
+        );
+    }
+    Ok(built)
 }
 
 /// Checks that this version still builds the graph published for `release`. Published graphs are
@@ -290,7 +331,7 @@ fn readme(index: &Index) -> String {
          An unofficial index of the source of [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin), \
          licensed GPL-3.0-only like the source it quotes.\n\n\
          `graphs/` holds one graph per commit below, and `calls/` the function calls of the \
-         newest one as compiled. `index.json` has the SHA-256 of the JSON inside each file.\n\n\
+         compiled server. `index.json` has the SHA-256 of the JSON inside each file.\n\n\
          | version | commit | date |\n| --- | --- | --- |\n",
     );
     for (name, graph) in index.versions() {

@@ -165,6 +165,9 @@ struct Core {
     tree: String,
 }
 
+/// Takes the call maps from the MIR that a test left.
+const UPDATE: [&str; 4] = ["update", "../data", "--mir", "../mir"];
+
 impl Core {
     /// A checkout with its published graphs, `master` with a call map.
     fn new() -> Result<Self> {
@@ -186,17 +189,22 @@ impl Core {
 
     /// Updates the data with the map of `commit`.
     fn update(&self, commit: &str) -> Result<String> {
+        self.compile(commit)?;
+        self.sandbox.run("pumpkin", &UPDATE)
+    }
+
+    /// Leaves the MIR of `commit` for the next update.
+    fn compile(&self, commit: &str) -> Result<()> {
         let text = MIR.replace('$', FILE);
         let text = text.replace('%', &FILE.replace("bucket", "dispenser"));
-        fs::create_dir_all(self.sandbox.path(commit))?;
-        fs::write(self.mir(commit), text)?;
-        let mir = format!("../{commit}");
-        self.sandbox
-            .run("pumpkin", &["update", "../data", "--mir", &mir])
+        let mir = self.mir(commit);
+        fs::create_dir_all(mir.parent().context("a directory")?)?;
+        Ok(fs::write(mir, text)?)
     }
 
     fn mir(&self, commit: &str) -> PathBuf {
-        self.sandbox.path(commit).join("pumpkin-core.mir")
+        let mir = self.sandbox.path("mir");
+        mir.join(commit).join("pumpkin-core.mir")
     }
 
     fn ask(&self, args: &[&str]) -> Result<String> {
@@ -436,20 +444,24 @@ fn a_map_is_published_with_its_commit_or_not_at_all() -> Result<()> {
     assert_eq!(index.master.graph.commit, core.commit);
     assert!(core.ask(&["fill"])?.contains("5 certain"));
 
-    // So it does with the map of another commit.
-    let old = format!("../{}", core.commit);
-    let old = ["update", "../data", "--mir", &old];
-    let error = core.sandbox.fail("pumpkin", &old)?;
-    let reason = format!("is not the MIR of {commit}");
-    assert!(error.contains(&reason), "{error}");
+    // So it does with only the map of another commit.
+    let error = core.sandbox.fail("pumpkin", &UPDATE)?;
+    assert!(
+        error.contains("`compiled call` went from 7 to 0"),
+        "{error}"
+    );
+    let wrong = ["update", "../data", "--mir", "../data"];
+    let error = core.sandbox.fail("pumpkin", &wrong)?;
+    assert!(
+        error.contains("has no MIR to use of HEAD or of a release"),
+        "{error}"
+    );
 
     // And with one that has no calls.
-    let empty = format!("../{commit}");
-    fs::create_dir_all(core.sandbox.path(&commit))?;
+    core.compile(&commit)?;
     fs::write(core.mir(&commit), "")?;
-    let empty = ["update", "../data", "--mir", &empty];
     assert_eq!(
-        core.sandbox.fail("pumpkin", &empty)?,
+        core.sandbox.fail("pumpkin", &UPDATE)?,
         "the MIR has no calls"
     );
 
@@ -482,11 +494,45 @@ fn a_release_at_head_has_the_same_map() -> Result<()> {
     let text = fs::read_to_string(core.mir(&core.commit))?;
     let text = text.replace("= Player::use_bucket(", "= Player::other(");
     fs::write(core.mir(&core.commit), text)?;
-    let mir = format!("../{}", core.commit);
-    core.sandbox
-        .run("pumpkin", &["update", "../data", "--mir", &mir])?;
+    core.sandbox.run("pumpkin", &UPDATE)?;
     let index = core.index()?;
     assert_eq!(index.releases[0].graph.calls, index.master.graph.calls);
+    core.sandbox.run("elsewhere", &["verify-data", "../data"])?;
+    Ok(())
+}
+
+#[test]
+fn a_release_gets_its_map_later() -> Result<()> {
+    let core = Core::new()?;
+    let old = core.sandbox.git(&["rev-parse", "HEAD~1"])?;
+    core.sandbox.git(&["tag", "1.0.0", &old])?;
+    core.sandbox.git(&["tag", "2.0.0"])?;
+    fs::write(core.sandbox.path("pumpkin").join(FILE), SOURCE)?;
+    let head = core
+        .sandbox
+        .git(&["commit", "--allow-empty", "-qm", "feat: more (#4)"])
+        .and_then(|_| core.sandbox.git(&["rev-parse", "HEAD"]))?;
+    // One that cannot be read does not keep back the others.
+    core.compile(&old)?;
+    fs::write(core.mir(&old), "fn cut() -> () {\n")?;
+    let only = core.sandbox.path("only").join(&old);
+    fs::create_dir_all(&only)?;
+    fs::copy(core.mir(&old), only.join("pumpkin-core.mir"))?;
+    let alone = ["update", "../data", "--mir", "../only"];
+    let error = core.sandbox.fail("pumpkin", &alone)?;
+    assert!(error.contains("no call map of 1.0.0: "), "{error}");
+    fs::remove_dir_all(core.sandbox.path("data"))?;
+    let done = core.update(&head)?;
+    assert!(done.contains("no call map of 1.0.0: "), "{done}");
+    assert!(done.contains("mapped the calls of 2.0.0"), "{done}");
+    let index = core.index()?;
+    let calls: Vec<bool> = index
+        .releases
+        .iter()
+        .map(|r| r.graph.calls.is_some())
+        .collect();
+    assert_eq!(calls, [false, true]);
+    assert!(core.ask(&["fill", "--ref", "2.0.0"])?.contains("5 certain"));
     core.sandbox.run("elsewhere", &["verify-data", "../data"])?;
     Ok(())
 }

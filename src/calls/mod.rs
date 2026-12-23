@@ -92,13 +92,11 @@ pub struct Site {
     task: bool,
 }
 
-/// Builds the map of `commit` of `repo` from the MIR of its crates, one `<crate>.mir` for each. MIR
-/// does not say which commit it is of, so the name of its directory has to.
+/// Builds the map of `commit` of `repo` from the MIR of its crates, `<mir>/<commit>/<crate>.mir`. MIR
+/// does not say which commit it is of, so its directory has to.
 pub fn build(repo: &Path, commit: &str, mir: &Path) -> Result<CallMap> {
-    if mir.file_name() != Some(OsStr::new(commit)) {
-        bail!("{} is not the MIR of {commit}", mir.display());
-    }
-    let entries = fs::read_dir(mir).with_context(|| format!("opening {}", mir.display()))?;
+    let mir = mir.join(commit);
+    let entries = fs::read_dir(&mir).with_context(|| format!("opening {}", mir.display()))?;
     let paths: Vec<PathBuf> = entries
         .map(|entry| Ok(entry?.path()))
         .collect::<Result<_>>()?;
