@@ -1,4 +1,4 @@
-//! Downloads the published graphs: the `data` branch of the pumpkin-callmap repository, with git.
+//! Downloads the published graphs: the `data` branch of the pumpkin-call repository, with git.
 
 use std::fs;
 use std::path::Path;
@@ -9,7 +9,7 @@ use crate::data;
 use crate::store::{git, unpack};
 
 /// The repository the graphs are published in.
-pub const PUBLISHED: &str = "https://github.com/qhashofficial/pumpkin-callmap";
+pub const PUBLISHED: &str = "https://github.com/qhashofficial/pumpkin-call";
 
 /// Replaces the graphs in `cache` with those of the repository `from`, a URL or a path seen
 /// from `dir`, and returns their list.

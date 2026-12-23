@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
-<title>Docs of pumpkin-callmap</title>
-<meta name="description" content="Connect your coding agent to pumpkin-callmap, look up the tools and check the map yourself.">
+<title>Docs of pumpkin-call</title>
+<meta name="description" content="Connect your coding agent to pumpkin-call, look up the tools and check the map yourself.">
 <link rel="icon" href="../icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../site.css">
 <script type="module" src="../page.js"></script>
@@ -18,13 +18,13 @@
       <use href="../drawings.svg#sheet" x="0" y="96" width="150" height="145" stroke-width="1.8" transform="rotate(-7 75 168)"/>
       <use href="../drawings.svg#lens" x="154" y="88" width="142" height="137" stroke-width="1.9"/>
     </svg>
-    pumpkin-callmap
+    pumpkin-call
   </a>
   <nav aria-label="Site">
     <a href="../">Home</a>
     <a href="../status/">Status</a>
     <a href="./" aria-current="page">Docs</a>
-    <a href="https://github.com/qhashofficial/pumpkin-callmap">GitHub</a>
+    <a href="https://github.com/qhashofficial/pumpkin-call">GitHub</a>
   </nav>
 </header>
 
@@ -45,14 +45,14 @@
       <p>One address, no account, nothing to install. <a href="../#now">Home</a> shows whether it is online.</p>
       <noscript><p>The address is in <a href="../config.json">config.json</a>.</p></noscript>
       <h3>Claude Code</h3>
-      <pre><code>claude mcp add --transport http pumpkin-callmap {endpoint}</code></pre>
+      <pre><code>claude mcp add --transport http pumpkin-call {endpoint}</code></pre>
       <h3>Codex</h3>
-      <pre><code>codex mcp add pumpkin-callmap --url {endpoint}</code></pre>
+      <pre><code>codex mcp add pumpkin-call --url {endpoint}</code></pre>
       <h3>Cursor, VS Code and others</h3>
       <p>Cursor reads <code>.cursor/mcp.json</code>, VS Code reads <code>.mcp.json</code>.</p>
       <pre><code>{
   "mcpServers": {
-    "pumpkin-callmap": {
+    "pumpkin-call": {
       "type": "http",
       "url": "{endpoint}"
     }
@@ -70,19 +70,19 @@
     <section id="install">
       <h2>Run it on your machine</h2>
       <p>The same answers, and your questions go nowhere. You need git and Rust. If your Rust is too old, cargo tells you which one it wants.</p>
-      <pre><code>cargo install --locked --git https://github.com/qhashofficial/pumpkin-callmap
-pumpkin-callmap fetch</code></pre>
+      <pre><code>cargo install --locked --git https://github.com/qhashofficial/pumpkin-call
+pumpkin-call fetch</code></pre>
       <p><code>fetch</code> downloads the maps of <code>master</code> and of every release. Run it again to get newer ones.</p>
       <h3>Claude Code</h3>
-      <pre><code>claude mcp add pumpkin-callmap -- pumpkin-callmap mcp</code></pre>
+      <pre><code>claude mcp add pumpkin-call -- pumpkin-call mcp</code></pre>
       <h3>Codex</h3>
-      <pre><code>codex mcp add pumpkin-callmap -- pumpkin-callmap mcp</code></pre>
+      <pre><code>codex mcp add pumpkin-call -- pumpkin-call mcp</code></pre>
       <h3>Cursor, VS Code and others</h3>
       <pre><code>{
   "mcpServers": {
-    "pumpkin-callmap": {
+    "pumpkin-call": {
       "type": "stdio",
-      "command": "pumpkin-callmap",
+      "command": "pumpkin-call",
       "args": ["mcp"]
     }
   }
@@ -96,7 +96,7 @@ pumpkin-callmap fetch</code></pre>
         <li>On your machine <code>ref</code> also takes a branch or a commit. In a Pumpkin checkout you get your working tree without it, uncommitted changes included.</li>
         <li><code>calls</code> answers about <code>master</code> and the releases. Give it your commit as <code>base</code>, and it says if your code can differ.</li>
       </ul>
-      <pre><code>pumpkin-callmap fires PlayerInteractEvent --ref 0.3.0+26.4-26.70</code></pre>
+      <pre><code>pumpkin-call fires PlayerInteractEvent --ref 0.3.0+26.4-26.70</code></pre>
     </section>
 
     <section id="tools">
@@ -146,7 +146,7 @@ Calls in 4 places: 4 certain, 0 possible
         <li>The other tools parse the source, so most macro output is missing.</li>
         <li>It shows what is connected. For the reason, read the code it names and test in the game.</li>
       </ul>
-      <p>Every call, event, config key and command comes with its file and line, so you can check it. Something missing? <a href="https://github.com/qhashofficial/pumpkin-callmap/issues">Open an issue</a>.</p>
+      <p>Every call, event, config key and command comes with its file and line, so you can check it. Something missing? <a href="https://github.com/qhashofficial/pumpkin-call/issues">Open an issue</a>.</p>
     </section>
 
     <section id="safety">
@@ -168,10 +168,10 @@ Calls in 4 places: 4 certain, 0 possible
       <h3>What you can check</h3>
       <ul>
         <li>The map matches Pumpkin's code. Build it in a Pumpkin checkout and compare the hash with the one under <a href="../status/">Status</a>:
-          <pre><code>pumpkin-callmap index --commit 0.3.0+26.4-26.70</code></pre></li>
-        <li>The call maps come from compiling Pumpkin on Linux. <a href="https://github.com/qhashofficial/pumpkin-callmap/blob/main/docs/check-it-yourself.md#build-the-call-map">The commands</a> run Pumpkin's build scripts and macros on your machine. Their hashes are in <a href="https://github.com/qhashofficial/pumpkin-callmap/blob/data/index.json">index.json</a>.</li>
+          <pre><code>pumpkin-call index --commit 0.3.0+26.4-26.70</code></pre></li>
+        <li>The call maps come from compiling Pumpkin on Linux. <a href="https://github.com/qhashofficial/pumpkin-call/blob/main/docs/check-it-yourself.md#build-the-call-map">The commands</a> run Pumpkin's build scripts and macros on your machine. Their hashes are in <a href="https://github.com/qhashofficial/pumpkin-call/blob/data/index.json">index.json</a>.</li>
         <li>The server answers like the tool on your machine. Ask both the same question about the same version. The text is identical.</li>
-        <li>The project can't write to Pumpkin's repository. <a href="https://github.com/qhashofficial/pumpkin-callmap/blob/main/.github/workflows/index.yml">The jobs that build the maps</a> have only GitHub's built-in token, which works in this repository. In the job that compiles Pumpkin it has no rights.</li>
+        <li>The project can't write to Pumpkin's repository. <a href="https://github.com/qhashofficial/pumpkin-call/blob/main/.github/workflows/index.yml">The jobs that build the maps</a> have only GitHub's built-in token, which works in this repository. In the job that compiles Pumpkin it has no rights.</li>
       </ul>
       <h3>What you can't check</h3>
       <ul>
@@ -186,7 +186,7 @@ Calls in 4 places: 4 certain, 0 possible
 
 <footer>
   <p>Not affiliated with Pumpkin, Mojang or Microsoft. Code and maps are GPL-3.0-only.</p>
-  <p><a href="https://github.com/qhashofficial/pumpkin-callmap/issues">Report a problem</a> <a href="https://github.com/qhashofficial/pumpkin-callmap/security">Report a vulnerability</a> <a href="./#safety">What this site loads</a></p>
+  <p><a href="https://github.com/qhashofficial/pumpkin-call/issues">Report a problem</a> <a href="https://github.com/qhashofficial/pumpkin-call/security">Report a vulnerability</a> <a href="./#safety">What this site loads</a></p>
 </footer>
 </body>
 </html>

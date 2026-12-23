@@ -1,11 +1,11 @@
 [Unit]
 Description=Code map of Pumpkin over MCP
-Requires=pumpkin-callmap.socket
-After=pumpkin-callmap.socket
+Requires=pumpkin-call.socket
+After=pumpkin-call.socket
 StartLimitIntervalSec=0
 
 [Service]
-ExecStart=/opt/pumpkin-callmap/current/pumpkin-callmap serve --listen stdin --data /var/lib/pumpkin-callmap/current --upstream /var/lib/pumpkin-callmap/pumpkin-master
+ExecStart=/opt/pumpkin-call/current/pumpkin-call serve --listen stdin --data /var/lib/pumpkin-call/current --upstream /var/lib/pumpkin-call/pumpkin-master
 # The socket is standard input. The process has no network to open another one in.
 StandardInput=socket
 StandardOutput=journal
@@ -32,7 +32,7 @@ RestrictAddressFamilies=AF_UNIX
 CapabilityBoundingSet=
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadOnlyPaths=/var/lib/pumpkin-callmap
+ReadOnlyPaths=/var/lib/pumpkin-call
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

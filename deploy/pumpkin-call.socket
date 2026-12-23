@@ -2,7 +2,7 @@
 Description=Socket of the Pumpkin code map
 
 [Socket]
-ListenStream=/run/pumpkin-callmap/http.sock
+ListenStream=/run/pumpkin-call/http.sock
 SocketUser=www-data
 SocketGroup=www-data
 SocketMode=0660

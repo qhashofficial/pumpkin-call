@@ -48,7 +48,7 @@ beforeEach((t) => {
   copyFileSync(new URL("probe.sh", import.meta.url), join(dir, "bin/probe.sh"));
   // Stand-ins for the published program and for the comparison of answers.
   const list = JSON.stringify({ jsonrpc: "2.0", id: 1, result: { tools } });
-  script("pumpkin-callmap", `echo '${list}'`);
+  script("pumpkin-call", `echo '${list}'`);
   script("verify.sh", "echo '20 of 20 answers are the same'");
   write("index.json", { master, releases: [release], published_at: now - 7200 });
   write("runs.json", [{ workflow: "Index", number: 1, id: 2, conclusion: "success", started_at: "2026-01-01T00:00:00Z" }]);
@@ -126,7 +126,7 @@ test("the server has other graphs, answers and a version nobody published", asyn
   script("verify.sh", "echo '17 of 20 answers are the same'; exit 1");
   assert.deepEqual((await probe(master.commit, address)).status.endpoint.failed, ["data", "answers"]);
   assert.deepEqual((await probe(master.commit, address)).status.endpoint.answers, { same: 17, asked: 20 });
-  rmSync(join(dir, "bin/pumpkin-callmap"));
+  rmSync(join(dir, "bin/pumpkin-call"));
   assert.deepEqual((await probe(master.commit, address)).status.endpoint.failed, ["data", "version"]);
 });
 

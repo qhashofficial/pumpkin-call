@@ -377,9 +377,9 @@ impl Sandbox {
         self.git(&["rev-parse", "HEAD"])
     }
 
-    /// What `pumpkin-callmap <args>` prints when it runs in the directory `dir` of the sandbox.
+    /// What `pumpkin-call <args>` prints when it runs in the directory `dir` of the sandbox.
     pub fn run(&self, dir: &str, args: &[&str]) -> Result<String> {
-        let args = iter::once(&"pumpkin-callmap").chain(args);
+        let args = iter::once(&"pumpkin-call").chain(args);
         let matches = cli().try_get_matches_from(args)?;
         run(&self.path(dir), &self.path("cache"), &matches)
     }

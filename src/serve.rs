@@ -304,7 +304,7 @@ mod tests {
                 assert_eq!(answer, (expected, false));
             }
         }
-        let known = "is not a version pumpkin-callmap has here: master, 1.2.0, 1.1.0";
+        let known = "is not a version pumpkin-call has here: master, 1.2.0, 1.1.0";
         for unknown in ["1.0.0", "local", "HEAD"] {
             let arguments = json!({ "query": ASK[1], "ref": unknown });
             let answer = call(&server, "/v1", ASK[0], &arguments)?;

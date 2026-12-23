@@ -10,7 +10,7 @@
 # PUMPKIN   is the newest commit of Pumpkin's master
 # ENDPOINT  is the address that clients use, https://…/v1
 #
-# The `pumpkin-callmap` in PATH has to be the published version that the server says it runs.
+# The `pumpkin-call` in PATH has to be the published version that the server says it runs.
 # Without one the endpoint fails the check. An endpoint that has never passed is not online yet:
 # that is no failure and does not count.
 
@@ -88,11 +88,11 @@ check_endpoint() {
     server=$(jq -c '{ version, started_at, calls: ([.calls[] | numbers] | add) }' server.json)
     hash=$(tools_hash < tools.json)
     published_graphs || failed+=(data)
-    if ! command -v pumpkin-callmap > /dev/null; then
+    if ! command -v pumpkin-call > /dev/null; then
       failed+=(version)
     else
       local list='{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
-      [ "$hash" = "$(pumpkin-callmap mcp <<< "$list" | tools_hash)" ] || failed+=(tools)
+      [ "$hash" = "$(pumpkin-call mcp <<< "$list" | tools_hash)" ] || failed+=(tools)
       "$verify" "$endpoint" | tee verify.txt >&2 || failed+=(answers)
       # It ends with a line like "20 of 20 answers are the same".
       answers=$(sed -nE 's/^([0-9]+) of ([0-9]+) .*/{"same":\1,"asked":\2}/p' verify.txt | tail -n 1)

@@ -1,31 +1,20 @@
 [Unit]
-Description=Download new graphs for the Pumpkin code map
+Description=Start the workflows of the Pumpkin code map on time
 Wants=network-online.target
 After=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/opt/pumpkin-callmap/current/fetch.sh
-TimeoutStartSec=5min
-User=pumpkin-callmap
-# The one place it can write to.
-StateDirectory=pumpkin-callmap
+ExecStart=/opt/pumpkin-call/current/wake.sh
+TimeoutStartSec=1min
+DynamicUser=yes
+LoadCredential=token:/etc/pumpkin-call/github-token
 
-MemoryMax=512M
-MemorySwapMax=0
-CPUQuota=100%
-CPUWeight=20
-Nice=10
-TasksMax=64
-LimitFSIZE=256M
-OOMScoreAdjust=500
-
+MemoryMax=64M
+TasksMax=16
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 CapabilityBoundingSet=
-NoNewPrivileges=yes
-ProtectSystem=strict
 ProtectHome=yes
-PrivateTmp=yes
 PrivateDevices=yes
 ProtectProc=invisible
 ProtectClock=yes
@@ -36,7 +25,6 @@ ProtectKernelTunables=yes
 ProtectControlGroups=yes
 RestrictNamespaces=yes
 RestrictRealtime=yes
-RestrictSUIDSGID=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native

@@ -21,7 +21,7 @@ const INDEX: &str = "index.json";
 #[derive(PartialEq, Eq, Serialize, Deserialize)]
 pub struct Index {
     pub schema: String,
-    /// The pumpkin-callmap that wrote the directory.
+    /// The pumpkin-call that wrote the directory.
     pub tool: Tool,
     pub master: Master,
     /// Oldest first.
@@ -84,7 +84,7 @@ pub struct GraphFile {
 pub enum DataError {
     /// The directory has no `index.json`.
     Missing(PathBuf),
-    /// `index.json` is not what `pumpkin-callmap update` writes.
+    /// `index.json` is not what `pumpkin-call update` writes.
     Index(String),
     /// The directory was written for another schema.
     Schema(String),
@@ -101,8 +101,8 @@ impl fmt::Display for DataError {
             Self::Index(reason) => write!(f, "{INDEX} cannot be read: {reason}"),
             Self::Schema(found) => write!(
                 f,
-                "the published graphs have schema {found} and this pumpkin-callmap reads schema \
-                 {SCHEMA_VERSION}: update pumpkin-callmap or run `pumpkin-callmap fetch` again"
+                "the published graphs have schema {found} and this pumpkin-call reads schema \
+                 {SCHEMA_VERSION}: update pumpkin-call or run `pumpkin-call fetch` again"
             ),
             Self::Graph { commit, reason } => {
                 write!(f, "the graph of {commit} is refused: {reason}")

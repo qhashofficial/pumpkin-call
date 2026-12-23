@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' https://raw.githubusercontent.com https://api.github.com https://pumpkin-callmap.duckdns.org; base-uri 'none'; form-action 'none'">
-<title>pumpkin-callmap: a code map of Pumpkin</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' https://raw.githubusercontent.com https://api.github.com https://pumpkin-call.duckdns.org; base-uri 'none'; form-action 'none'">
+<title>pumpkin-call: a code map of Pumpkin</title>
 <meta name="description" content="Unofficial code map of the Pumpkin Minecraft server: calls, locks, dependencies, events and packets, with the file and the line.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="site.css">
@@ -18,13 +18,13 @@
       <use href="drawings.svg#sheet" x="0" y="96" width="150" height="145" stroke-width="1.8" transform="rotate(-7 75 168)"/>
       <use href="drawings.svg#lens" x="154" y="88" width="142" height="137" stroke-width="1.9"/>
     </svg>
-    pumpkin-callmap
+    pumpkin-call
   </a>
   <nav aria-label="Site">
     <a href="./" aria-current="page">Home</a>
     <a href="status/">Status</a>
     <a href="docs/">Docs</a>
-    <a href="https://github.com/qhashofficial/pumpkin-callmap">GitHub</a>
+    <a href="https://github.com/qhashofficial/pumpkin-call">GitHub</a>
   </nav>
 </header>
 
@@ -36,12 +36,12 @@
       <use href="drawings.svg#lens" x="154" y="88" width="142" height="137" stroke-width="1.9"/>
     </svg>
     <h1>A code map of Pumpkin</h1>
-    <p class="lead">Calls, locks, dependencies, events, packets, commands, config, game data, the plugin API and what changed between versions. Each with its file and line.</p>
+    <p class="lead">Calls, locks, dependencies, events, packets, commands, config, game data, the plugin API and what changed between versions.</p>
 
     <section id="connect" data-if="endpoint">
       <h2>For your coding agent</h2>
       <p>Connect it with one address:</p>
-      <pre><code>claude mcp add --transport http pumpkin-callmap <span>{endpoint}</span></code></pre>
+      <pre><code>claude mcp add --transport http pumpkin-call <span>{endpoint}</span></code></pre>
       <noscript><p>The address is in <a href="config.json">config.json</a>.</p></noscript>
       <p>No account, nothing to install. <a href="docs/#connect">Codex, Cursor, VS Code and others</a></p>
       <p data-if="waiting" hidden>The server is not online yet. <a href="#local">Run it on your machine</a> until then.</p>
@@ -78,7 +78,7 @@
         <svg class="vine down"><use href="drawings.svg#down-2"/></svg>
       </div>
       <div class="step">
-        <h3><a href="https://github.com/qhashofficial/pumpkin-callmap/actions/workflows/index.yml">Build</a></h3>
+        <h3><a href="https://github.com/qhashofficial/pumpkin-call/actions/workflows/index.yml">Build</a></h3>
         <p class="value" data-if="steps" hidden><svg class="mark" aria-hidden="true"><use href="drawings.svg#off"/></svg><a data-link="build.url" data-bind="build.value"></a></p>
         <p data-bind="build.note">GitHub Actions reads the code and draws a new map.</p>
         <p data-if="build.log" hidden><a data-link="build.log">Read the log</a></p>
@@ -93,7 +93,7 @@
         <svg class="vine down"><use href="drawings.svg#down-3"/></svg>
       </div>
       <div class="step">
-        <h3><a href="https://github.com/qhashofficial/pumpkin-callmap/blob/main/canaries.toml">Checks</a></h3>
+        <h3><a href="https://github.com/qhashofficial/pumpkin-call/blob/main/canaries.toml">Checks</a></h3>
         <p class="value" data-if="steps" hidden><svg class="mark" aria-hidden="true"><use href="drawings.svg#off"/></svg><span data-bind="check.value"></span></p>
         <p data-bind="check.note">Known facts have to be in it.</p>
         <p data-if="check.log" hidden><a data-link="check.log">Read the log</a></p>
@@ -108,7 +108,7 @@
         <svg class="vine down"><use href="drawings.svg#down-4"/></svg>
       </div>
       <div class="step">
-        <h3><a href="https://github.com/qhashofficial/pumpkin-callmap/blob/data/index.json">Map</a></h3>
+        <h3><a href="https://github.com/qhashofficial/pumpkin-call/blob/data/index.json">Map</a></h3>
         <p class="value" data-if="steps" hidden><svg class="mark" aria-hidden="true"><use href="drawings.svg#off"/></svg><a data-link="map.url" data-bind="map.value"></a></p>
         <p data-bind="map.note">It goes online with its hash.</p>
         <p class="when" data-bind="map.when"></p>
@@ -152,9 +152,9 @@
   <section id="local">
     <h2>Or run it on your machine</h2>
     <p>You need git and Rust. It sends your questions nowhere. All tools but <code>calls</code> also know your uncommitted changes.</p>
-    <pre><code>cargo install --locked --git https://github.com/qhashofficial/pumpkin-callmap
-pumpkin-callmap fetch
-claude mcp add pumpkin-callmap -- pumpkin-callmap mcp</code></pre>
+    <pre><code>cargo install --locked --git https://github.com/qhashofficial/pumpkin-call
+pumpkin-call fetch
+claude mcp add pumpkin-call -- pumpkin-call mcp</code></pre>
   </section>
 
   <section>
@@ -170,7 +170,7 @@ claude mcp add pumpkin-callmap -- pumpkin-callmap mcp</code></pre>
 
 <footer>
   <p>Not affiliated with Pumpkin, Mojang or Microsoft. Code and maps are GPL-3.0-only.</p>
-  <p><a href="https://github.com/qhashofficial/pumpkin-callmap/issues">Report a problem</a> <a href="https://github.com/qhashofficial/pumpkin-callmap/security">Report a vulnerability</a> <a href="docs/#safety">What this site loads</a></p>
+  <p><a href="https://github.com/qhashofficial/pumpkin-call/issues">Report a problem</a> <a href="https://github.com/qhashofficial/pumpkin-call/security">Report a vulnerability</a> <a href="docs/#safety">What this site loads</a></p>
 </footer>
 </body>
 </html>

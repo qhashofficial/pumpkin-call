@@ -3,7 +3,7 @@
 # a schedule hours late.
 set -euo pipefail
 
-repository=${REPOSITORY:-qhashofficial/pumpkin-callmap}
+repository=${REPOSITORY:-qhashofficial/pumpkin-call}
 token=$(< "$CREDENTIALS_DIRECTORY/token")
 
 for workflow in index probe; do

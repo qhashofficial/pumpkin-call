@@ -66,7 +66,7 @@ jobs:
         run: |
           version=$(curl --fail --silent --show-error --max-time 10 "${endpoint%/v1}/status.json" | jq -r .version) || exit 0
           [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 0
-          name=pumpkin-callmap-x86_64-unknown-linux-gnu
+          name=pumpkin-call-x86_64-unknown-linux-gnu
           # Without it the probe reports a version that nobody published.
           gh release download "$version" --pattern "$name.tar.gz" || exit 0
           gh attestation verify "$name.tar.gz" --repo "$GH_REPO"

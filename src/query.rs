@@ -10,7 +10,7 @@ use serde_json::Value;
 use crate::calls::{self, CallMap};
 use crate::diff::{self, Section};
 use crate::extract::{platform_summary, platforms, short};
-use crate::graph::{Edge, Graph, Node, s};
+use crate::graph::{BUILT_BY, Edge, Graph, Node, s};
 use crate::sanitize::{TEXT, cut};
 
 /// Where the graphs of an answer come from.
@@ -90,10 +90,8 @@ fn header(spec: &str, g: &Graph) -> String {
         "" => "working tree".to_string(),
         commit => format!("{commit:.12} · committed {:.10}", meta("commit_date")),
     };
-    let (sum, tool) = (&g.sha256, meta("pumpkin-callmap"));
-    format!(
-        "pumpkin {spec} @ {commit} · graph sha256:{sum:.16} · built by pumpkin-callmap {tool}\n"
-    )
+    let (sum, tool) = (&g.sha256, meta(BUILT_BY));
+    format!("pumpkin {spec} @ {commit} · graph sha256:{sum:.16} · built by pumpkin-call {tool}\n")
 }
 
 /// Bytes of an answer.
@@ -569,7 +567,7 @@ mod tests {
     use super::*;
     use crate::tests::Sandbox;
 
-    /// The sum `pumpkin-callmap index` prints for `HEAD`.
+    /// The sum `pumpkin-call index` prints for `HEAD`.
     fn sum(sandbox: &Sandbox) -> Result<String> {
         let printed = sandbox.run("pumpkin", &["index", "--commit", "HEAD"])?;
         Ok(printed.chars().take(16).collect())
@@ -650,7 +648,7 @@ mod tests {
         let date = sandbox.git(&["log", "-1", "--format=%cs"])?;
         let header = |name: &str| -> Result<String> {
             Ok(format!(
-                "pumpkin {name} @ {commit} · committed {date} · graph sha256:{} · built by pumpkin-callmap {}\n",
+                "pumpkin {name} @ {commit} · committed {date} · graph sha256:{} · built by pumpkin-call {}\n",
                 sum(&sandbox)?,
                 env!("CARGO_PKG_VERSION")
             ))

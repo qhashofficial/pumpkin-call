@@ -417,7 +417,7 @@ fn a_version_without_a_map_says_so() -> Result<()> {
         .fail("elsewhere", &[&args[..], &["0123456789"]].concat())?;
     assert_eq!(
         error,
-        "`0123456789` is not a version pumpkin-callmap has here: master, 1.0.0"
+        "`0123456789` is not a version pumpkin-call has here: master, 1.0.0"
     );
     Ok(())
 }

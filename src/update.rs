@@ -128,7 +128,7 @@ pub fn run(
         schema: SCHEMA_VERSION.into(),
         tool: Tool {
             version: env!("CARGO_PKG_VERSION").into(),
-            commit: option_env!("PUMPKIN_CALLMAP_COMMIT").map(str::to_string),
+            commit: option_env!("PUMPKIN_CALL_COMMIT").map(str::to_string),
         },
         master,
         releases,
@@ -326,7 +326,7 @@ fn remove_old_graphs(data: &Path, index: &Index) -> Result<()> {
 fn readme(index: &Index) -> String {
     let mut out = String::from(
         "# Pumpkin code graphs\n\n\
-         Written by `pumpkin-callmap update`. Do not edit by hand.\n\n\
+         Written by `pumpkin-call update`. Do not edit by hand.\n\n\
          An unofficial index of the source of [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin), \
          licensed GPL-3.0-only like the source it quotes.\n\n\
          `graphs/` holds one graph per commit below, and `calls/` the function calls of the \

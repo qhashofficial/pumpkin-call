@@ -6,7 +6,7 @@ Only the newest version gets fixes.
 
 These are vulnerabilities:
 
-- An argument, a version name, a downloaded graph or a call map makes pumpkin-callmap read or write outside its directories, or run a command.
+- An argument, a version name, a downloaded graph or a call map makes pumpkin-call read or write outside its directories, or run a command.
 - Text from Pumpkin's source reaches an answer with control or invisible characters, or without its mark as a quote.
 - Somebody can publish a graph or a call map on the `data` branch that does not match its commit. Compiling Pumpkin runs its code, which could falsify the call map but nothing else there.
 

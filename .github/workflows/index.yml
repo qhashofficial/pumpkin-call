@@ -62,7 +62,7 @@ jobs:
           now=$(git ls-remote "$PUMPKIN" refs/heads/master 'refs/tags/[0-9]*' |
             sed -E 's|refs/[a-z]+/||; s|\^\{\}$||' | grep -E '\s[0-9A-Za-z+._:-]{1,64}$' |
             awk -v tool="$GITHUB_SHA" '{ commit[$2] = $1 }
-              END { commit["pumpkin-callmap"] = tool; for (name in commit) print name, commit[name] }' | sort)
+              END { commit["pumpkin-call"] = tool; for (name in commit) print name, commit[name] }' | sort)
           # All jobs use this commit, also when `master` moves on in the meantime.
           commit=$(grep '^master ' <<< "$now" | cut -d ' ' -f 2)
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
@@ -74,7 +74,7 @@ jobs:
           if [ -n "$previous" ]; then
             gh api --header "Accept: application/vnd.github.raw+json" \
               "repos/$GITHUB_REPOSITORY/contents/index.json?ref=$previous" > index.json
-            published=$(jq -r '.releases[], .master + {tag: "master"}, .tool + {tag: "pumpkin-callmap"} | "\(.tag) \(.commit)"' index.json | sort)
+            published=$(jq -r '.releases[], .master + {tag: "master"}, .tool + {tag: "pumpkin-call"} | "\(.tag) \(.commit)"' index.json | sort)
           fi
           # Next to `master` one release without a call map like the one of `master`, any of them, so
           # that one that does not compile never keeps back the others. The disk has no room for the
@@ -150,9 +150,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build pumpkin-callmap
+      - name: Build pumpkin-call
         env:
-          PUMPKIN_CALLMAP_COMMIT: ${{ github.sha }}
+          PUMPKIN_CALL_COMMIT: ${{ github.sha }}
         run: |
           rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
           cargo build --release --locked
@@ -200,7 +200,7 @@ jobs:
           mkdir -p data
           cd "$RUNNER_TEMP/pumpkin"
           git checkout --quiet --detach "$COMMIT"
-          "$GITHUB_WORKSPACE/target/release/pumpkin-callmap" update "$GITHUB_WORKSPACE/data" \
+          "$GITHUB_WORKSPACE/target/release/pumpkin-call" update "$GITHUB_WORKSPACE/data" \
             --mir "$RUNNER_TEMP/mir" ${ACCEPT_LOSS:+--accept-loss} | sed 's/^no call map of /::warning::&/'
           cd "$GITHUB_WORKSPACE/data"
           # Without a published branch there is no repository here, and everything is new.

@@ -1,4 +1,4 @@
-# Facts that hold on the master branch of Pumpkin. `pumpkin-callmap update` publishes no graph of master
+# Facts that hold on the master branch of Pumpkin. `pumpkin-call update` publishes no graph of master
 # that lacks one: either an extractor stopped seeing a layer, or Pumpkin changed and the fact has
 # to go from this list.
 #

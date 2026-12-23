@@ -7,7 +7,7 @@
 # COUNT     questions, 20 without it. Every other one goes to ENDPOINT/nodocs.
 # SEED      a number. The same seed asks the same questions about the same graphs.
 #
-# Needs curl, jq and the `pumpkin-callmap` in PATH of the version that the server runs. It
+# Needs curl, jq and the `pumpkin-call` in PATH of the version that the server runs. It
 # downloads the published graphs, or takes them from the directory DATA if that is set.
 
 set -euo pipefail
@@ -29,15 +29,15 @@ status() {
 
 status "$work/status.json"
 theirs=$(jq -r .version "$work/status.json")
-ours=$(pumpkin-callmap --version | cut -d ' ' -f 2)
+ours=$(pumpkin-call --version | cut -d ' ' -f 2)
 if [ "$theirs" != "$ours" ]; then
-  echo "The server runs pumpkin-callmap $theirs and this is $ours. Answers can only be compared between the same versions." >&2
+  echo "The server runs pumpkin-call $theirs and this is $ours. Answers can only be compared between the same versions." >&2
   exit 1
 fi
 
 if [ -z "${DATA:-}" ]; then
-  XDG_CACHE_HOME=$work/cache pumpkin-callmap fetch > /dev/null
-  DATA=$work/cache/pumpkin-callmap/data
+  XDG_CACHE_HOME=$work/cache pumpkin-call fetch > /dev/null
+  DATA=$work/cache/pumpkin-call/data
 fi
 
 # The published graphs without the releases that the server leaves out.
@@ -66,7 +66,7 @@ while read -r graph; do
       names: (.nodes | group_by(.kind) | map({ (.[0].kind): map(.name[:128]) }) + $compiled | add) }'
 done < "$work/same.jsonl" > "$work/names.jsonl"
 
-pumpkin-callmap mcp <<< '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' > "$work/tools.json"
+pumpkin-call mcp <<< '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' > "$work/tools.json"
 jq -nc --argjson count "$count" --argjson seed "$seed" --slurpfile graphs "$work/names.jsonl" \
   --slurpfile status "$work/status.json" --slurpfile tools "$work/tools.json" '
   # The minimal standard generator, which gives the same numbers in every jq.
@@ -103,7 +103,7 @@ ask() {
   local path=$1 option=$2 rest=$3 question
   jq -c "select(.id % 2 == $rest)" "$work/questions.jsonl" > "$work/part.jsonl"
   # shellcheck disable=SC2086
-  pumpkin-callmap mcp --data "$work/data" $option < "$work/part.jsonl" >> "$work/ours.jsonl"
+  pumpkin-call mcp --data "$work/data" $option < "$work/part.jsonl" >> "$work/ours.jsonl"
   while read -r question; do
     get --data "$question" --header "Content-Type: application/json" \
       --header "Accept: application/json, text/event-stream" "$endpoint$path" >> "$work/theirs.jsonl" || true

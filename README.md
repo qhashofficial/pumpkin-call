@@ -5,32 +5,32 @@
   </picture>
 </p>
 
-<h1 align="center">pumpkin-callmap</h1>
+<h1 align="center">pumpkin-call</h1>
 
 <p align="center">An unofficial code map of <a href="https://github.com/Pumpkin-MC/Pumpkin">Pumpkin</a>, the Minecraft server in Rust.</p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-14794c" alt="License: GPL-3.0-only"></a>
   <img src="https://img.shields.io/badge/built%20with-Rust-14794c?logo=rust" alt="Built with Rust">
-  <a href="https://qhashofficial.github.io/pumpkin-callmap/docs/#connect"><img src="https://img.shields.io/badge/works%20over-MCP-14794c" alt="Works over MCP"></a>
+  <a href="https://qhashofficial.github.io/pumpkin-call/docs/#connect"><img src="https://img.shields.io/badge/works%20over-MCP-14794c" alt="Works over MCP"></a>
 </p>
 
-Calls, locks, dependencies, events, packets, commands, config, game data, the plugin API and what changed between versions. Each with its file and line.
+Calls, locks, dependencies, events, packets, commands, config, game data, the plugin API and what changed between versions.
 
 ```
-claude mcp add --transport http pumpkin-callmap https://pumpkin-callmap.duckdns.org/v1
+claude mcp add --transport http pumpkin-call https://pumpkin-call.duckdns.org/v1
 ```
 
-No account, nothing to install. [Codex, Cursor, VS Code and others](https://qhashofficial.github.io/pumpkin-callmap/docs/#connect)
+No account, nothing to install. [Codex, Cursor, VS Code and others](https://qhashofficial.github.io/pumpkin-call/docs/#connect)
 
 ## Project Pages
 
-- [Website](https://qhashofficial.github.io/pumpkin-callmap/)
-- [Status](https://qhashofficial.github.io/pumpkin-callmap/status/)
-- [Run it on your machine](https://qhashofficial.github.io/pumpkin-callmap/docs/#install)
-- [Tools](https://qhashofficial.github.io/pumpkin-callmap/docs/#tools)
-- [What it can't do](https://qhashofficial.github.io/pumpkin-callmap/docs/#limits)
-- [Safety](https://qhashofficial.github.io/pumpkin-callmap/docs/#safety)
+- [Website](https://qhashofficial.github.io/pumpkin-call/)
+- [Status](https://qhashofficial.github.io/pumpkin-call/status/)
+- [Run it on your machine](https://qhashofficial.github.io/pumpkin-call/docs/#install)
+- [Tools](https://qhashofficial.github.io/pumpkin-call/docs/#tools)
+- [What it can't do](https://qhashofficial.github.io/pumpkin-call/docs/#limits)
+- [Safety](https://qhashofficial.github.io/pumpkin-call/docs/#safety)
 
 ## Development
 
@@ -38,7 +38,7 @@ No account, nothing to install. [Codex, Cursor, VS Code and others](https://qhas
 - [Test results](docs/test-results.md)
 - [Run your own server](deploy/README.md)
 - [For contributors and their agents](AGENTS.md)
-- [Report a problem](https://github.com/qhashofficial/pumpkin-callmap/issues)
+- [Report a problem](https://github.com/qhashofficial/pumpkin-call/issues)
 
 ## License
 

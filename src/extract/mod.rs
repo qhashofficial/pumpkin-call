@@ -20,7 +20,7 @@ use syn::visit::{self, Visit};
 use syn::{Expr, spanned::Spanned};
 
 use crate::defs::{Defs, StructDef};
-use crate::graph::{Graph, SCHEMA_VERSION};
+use crate::graph::{BUILT_BY, Graph, SCHEMA_VERSION};
 use crate::sanitize;
 use crate::source::{Source, SourceFile};
 
@@ -61,7 +61,7 @@ fn index_here(root: &Path) -> Result<Graph> {
     graph.finish();
     let version = env!("CARGO_PKG_VERSION");
     graph.meta.insert("schema".into(), SCHEMA_VERSION.into());
-    graph.meta.insert("pumpkin-callmap".into(), version.into());
+    graph.meta.insert(BUILT_BY.into(), version.into());
     Ok(graph)
 }
 
