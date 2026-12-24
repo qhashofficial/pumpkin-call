@@ -41,7 +41,8 @@
     <a href="#install">Run it on your machine</a>
     <a href="#versions">Pick a version</a>
     <a href="#tools">Tools</a>
-    <a href="#limits">What it can't do</a>
+    <a href="#limits">What it covers</a>
+    <a href="#agents">Agent benefits</a>
     <a href="#safety">Safety</a>
   </nav>
 
@@ -126,7 +127,7 @@ pumpkin-call fetch</code></pre>
           <tr><th scope="row"><code>diff</code></th><td>Changes from one version to another: counts first, then one <code>section</code> at a time</td></tr>
         </tbody>
       </table>
-      <p>For example, <code>calls</code> about <code>BoneMealItem::grow_crop</code>, shortened:</p>
+      <p>For example, <code>calls</code> about <code>BoneMealItem::grow_crop</code> in 0.3.0, shortened:</p>
       <pre class="answer"><code>`BoneMealItem::grow_crop`  crates/pumpkin-core/src/item/items/bone_meal.rs:73-84
 
 Called from 3 places: 3 certain, 0 possible
@@ -134,7 +135,7 @@ Called from 3 places: 3 certain, 0 possible
   `&amp;&amp; BoneMealItem::grow_crop(&amp;mut inventory[index], tick.world, &amp;target_pos)`
 ...
 Calls in 4 places: 4 certain, 0 possible
-- line 74: `World::get_block_and_state` crates/pumpkin-core/src/world/mod.rs:8992
+- line 74: `World::get_block_and_state` crates/pumpkin-core/src/world/mod.rs:7602
 ...</code></pre>
       <p>In an answer:</p>
       <ul>
@@ -145,14 +146,25 @@ Calls in 4 places: 4 certain, 0 possible
     </section>
 
     <section id="limits">
-      <h2>What it can't do</h2>
+      <h2>What it covers</h2>
       <ul>
-        <li><code>calls</code> covers all crates of the compiled server. It leaves out plugins, macros, tests and derived code. It lists where a function is passed on as a value, but not where that value is called later. A release can be without a call map or have an older one for a while, and the answer says so.</li>
+        <li><code>calls</code> covers all crates of the compiled server. It leaves out plugins, tests and derived code. It lists where a function is passed on as a value, but not where that value is called later. A release can be without a call map or have an older one for a while, and the answer says so.</li>
         <li><code>calls</code> shows no guess as a fact. If a call is only possible, your commit is another one or the map doesn't cover something, the answer says so.</li>
         <li>The other tools parse the source, so most macro output is missing.</li>
         <li>It shows what is connected. For the reason, read the code it names and test in the game.</li>
       </ul>
       <p>Every call, event, config key and command comes with its file and line, so you can check it. Something missing? <a href="https://github.com/qhashofficial/pumpkin-call/issues">Open an issue</a>.</p>
+    </section>
+
+    <section id="agents">
+      <h2>Agent benefits</h2>
+      <p>Asked what a change in Pumpkin can reach, several calls away:</p>
+      <ul>
+        <li><strong>Small local models find answers they otherwise miss.</strong> Qwen3.5 9B, run locally, got 1 of 4 questions right from the code alone and ran out of steps on the other 3. With the map it got all 4 right.</li>
+        <li><strong>Larger models need about half the tokens.</strong> Claude Sonnet 5.6 used 45% fewer and Claude Haiku 5.5 used 53% fewer, with about the same accuracy.</li>
+        <li><strong>Plugin developers don't need Pumpkin's source.</strong> With the map and no code on disk, Claude Sonnet 5.6 reached 99% accuracy and Claude Haiku 5.5 reached 97%.</li>
+      </ul>
+      <p>These are early results. Detailed tests will follow.</p>
     </section>
 
     <section id="safety">
@@ -174,8 +186,8 @@ Calls in 4 places: 4 certain, 0 possible
       </ul>
       <h3>What you can check</h3>
       <ul>
-        <li>The map matches Pumpkin's code. Build it in a Pumpkin checkout and compare the hash with the one under <a href="../status/">Status</a>:
-          <pre><code>pumpkin-call index --commit 0.3.0+26.4-26.70</code></pre></li>
+        <li>The map of <code>master</code> matches Pumpkin's code. Build it in a Pumpkin checkout, from the commit under <a href="../status/">Status</a>, and compare the hash. The hash of a release can differ, because its map names the version of the program that built it.
+          <pre><code>pumpkin-call index --commit &lt;commit&gt;</code></pre></li>
         <li>The call maps come from compiling Pumpkin on Linux. <a href="https://github.com/qhashofficial/pumpkin-call/blob/main/docs/check-it-yourself.md#build-the-call-map">The commands</a> run Pumpkin's build scripts and macros on your machine. Their hashes are in <a href="https://github.com/qhashofficial/pumpkin-call/blob/data/index.json">index.json</a>.</li>
         <li>The server answers like the tool on your machine. Ask both the same question about the same version. The text is identical.</li>
         <li>The project can't write to Pumpkin's repository. <a href="https://github.com/qhashofficial/pumpkin-call/blob/main/.github/workflows/index.yml">The jobs that build the maps</a> have only GitHub's built-in token, which works in this repository. In the job that compiles Pumpkin it has no rights.</li>

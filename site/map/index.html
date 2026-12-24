@@ -60,9 +60,9 @@
   <div id="stage"></div>
 
   <section id="limits" hidden>
-    <h2>What it can't tell</h2>
+    <h2>What it covers</h2>
     <ul>
-      <li>It covers the <span data-bind="crates.count"></span> crates of the server as compiled: <span data-bind="crates.names"></span>. Plugins, macros, tests, statics and derived code are missing.</li>
+      <li>It covers the <span data-bind="crates.count"></span> crates of the server as compiled: <span data-bind="crates.names"></span>. Plugins, tests and derived code are missing.</li>
       <li>A call marked possible goes through a trait or a type parameter. A function passed on as a value is listed where that happens, not where it is called later.</li>
       <li>A lock shows where a function calls another function of the map while it can hold it. Code that locks, uses the value and unlocks without such a call leaves no trace.</li>
       <li>What is listed as held is held by the function itself, not by its callers. The trail adds up only the functions you clicked through.</li>
