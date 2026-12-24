@@ -1,6 +1,6 @@
 // Fetches the data behind the page: each source at its own pace, and only while somebody looks.
 
-const PUBLISHED = "https://raw.githubusercontent.com/qhashofficial/pumpkin-call";
+export const PUBLISHED = "https://raw.githubusercontent.com/qhashofficial/pumpkin-call";
 // Without an account GitHub answers 60 requests an hour for each IP address.
 const GITHUB = "https://api.github.com/repos";
 const RUNS = `${GITHUB}/qhashofficial/pumpkin-call/actions`;
