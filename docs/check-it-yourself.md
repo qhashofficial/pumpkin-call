@@ -1,7 +1,7 @@
 # Check it yourself
 
 - The program and the server run nothing from Pumpkin and have no HTTP client. `fetch` is a `git clone`.
-- [GitHub Actions](../.github/workflows/index.yml) builds the maps. The published commit of `master` gives the same SHA-256 on your machine: `pumpkin-call index --commit <commit>`. The SHA-256 of a release can differ, because its map names the version of the program that built it.
+- [GitHub Actions](../.github/workflows/index.yml) builds the maps. Every published commit gives the same SHA-256 on your machine: `pumpkin-call index --commit <commit>`.
 - The call maps behind `calls` need a compile of Pumpkin, which runs its build scripts and macros and downloads Minecraft's server from Mojang. GitHub Actions does that in a job of its own without permissions.
 
 ## Build the call map

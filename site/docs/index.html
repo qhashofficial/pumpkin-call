@@ -186,7 +186,7 @@ Calls in 4 places: 4 certain, 0 possible
       </ul>
       <h3>What you can check</h3>
       <ul>
-        <li>The map of <code>master</code> matches Pumpkin's code. Build it in a Pumpkin checkout, from the commit under <a href="../status/">Status</a>, and compare the hash. The hash of a release can differ, because its map names the version of the program that built it.
+        <li>The maps match Pumpkin's code. Build one in a Pumpkin checkout, from a commit under <a href="../status/">Status</a>, and compare the hash.
           <pre><code>pumpkin-call index --commit &lt;commit&gt;</code></pre></li>
         <li>The call maps come from compiling Pumpkin on Linux. <a href="https://github.com/qhashofficial/pumpkin-call/blob/main/docs/check-it-yourself.md#build-the-call-map">The commands</a> run Pumpkin's build scripts and macros on your machine. Their hashes are in <a href="https://github.com/qhashofficial/pumpkin-call/blob/data/index.json">index.json</a>.</li>
         <li>The server answers like the tool on your machine. Ask both the same question about the same version. The text is identical.</li>

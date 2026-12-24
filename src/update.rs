@@ -327,7 +327,7 @@ fn readme(index: &Index) -> String {
     let mut out = String::from(
         "# Pumpkin code graphs\n\n\
          Written by `pumpkin-call update`. Do not edit by hand.\n\n\
-         An unofficial index of the source of [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin), \
+         An index of the source of [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin), \
          licensed GPL-3.0-only like the source it quotes.\n\n\
          `graphs/` holds one graph per commit below, and `calls/` the function calls of the \
          compiled server. `index.json` has the SHA-256 of the JSON inside each file.\n\n\
@@ -570,6 +570,17 @@ mod tests {
         sandbox.run("pumpkin", &["update", "../data", "--accept-loss"])?;
         assert_eq!(Index::read(&data)?.master.graph.commit, commit);
         assert_eq!(sandbox.run("pumpkin", &update)?, "");
+        Ok(())
+    }
+
+    #[test]
+    fn a_graph_does_not_name_the_program() -> Result<()> {
+        let sandbox = Sandbox::new()?;
+        let commit = sandbox.git(&["rev-parse", "HEAD"])?;
+        sandbox.run("pumpkin", &["update", "../data"])?;
+        let graph = Graph::load(&graph_path(&sandbox.path("data"), &commit))?;
+        // Another version of the program gives the same SHA-256 for the same commit.
+        assert!(!graph.meta.keys().any(|key| key.starts_with("pumpkin")));
         Ok(())
     }
 

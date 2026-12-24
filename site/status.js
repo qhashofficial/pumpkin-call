@@ -8,7 +8,7 @@ const CHECKS = "Update it";
 
 const DIFFERENCES = {
   version: "It runs a version that is not among the releases.",
-  tools: "Its tools are not the published ones.",
+  tools: "Its tools or its instructions are not the published ones.",
   data: "Its maps are not the published ones.",
   answers: "Some answers are not the ones a local copy gives.",
 };

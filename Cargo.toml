@@ -3,7 +3,7 @@ name = "pumpkin-call"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
-description = "Unofficial code map of the Pumpkin Minecraft server"
+description = "A code map of the Pumpkin Minecraft server"
 license = "GPL-3.0-only"
 publish = false
 

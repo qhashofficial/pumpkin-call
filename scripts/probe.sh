@@ -92,7 +92,11 @@ check_endpoint() {
       failed+=(version)
     else
       local list='{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
-      [ "$hash" = "$(pumpkin-call mcp <<< "$list" | tools_hash)" ] || failed+=(tools)
+      local hello='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
+      # A client reads the instructions before the tools.
+      [ "$hash" = "$(pumpkin-call mcp <<< "$list" | tools_hash)" ] &&
+        [ "$(jq .result.instructions discover.json)" = "$(pumpkin-call mcp <<< "$hello" | jq .result.instructions)" ] ||
+        failed+=(tools)
       "$verify" "$endpoint" | tee verify.txt >&2 || failed+=(answers)
       # It ends with a line like "20 of 20 answers are the same".
       answers=$(sed -nE 's/^([0-9]+) of ([0-9]+) .*/{"same":\1,"asked":\2}/p' verify.txt | tail -n 1)

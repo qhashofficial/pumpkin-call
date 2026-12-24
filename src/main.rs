@@ -63,7 +63,7 @@ fn cli() -> Command {
     });
     Command::new("pumpkin-call")
         .version(env!("CARGO_PKG_VERSION"))
-        .about("Unofficial code map of the Pumpkin Minecraft server")
+        .about("A code map of the Pumpkin Minecraft server")
         .subcommand_required(true)
         .subcommands(tools)
         .subcommand(answering(
