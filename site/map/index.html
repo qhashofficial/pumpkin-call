@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; worker-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
+<title>Interactive map of Pumpkin's functions</title>
+<meta name="description" content="Look around a function of Pumpkin: who calls it, what it calls and what is locked meanwhile, with the file and the line.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../site.css">
+<link rel="stylesheet" href="../map.css">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<header>
+  <a class="name" href="../">
+    <svg viewBox="0 34 298 204" aria-hidden="true">
+      <use href="../drawings.svg#pumpkin" color="transparent" x="50" y="4" width="186" height="180" stroke-width="1.5"/>
+      <use href="../drawings.svg#sheet" x="0" y="96" width="150" height="145" stroke-width="1.8" transform="rotate(-7 75 168)"/>
+      <use href="../drawings.svg#lens" x="154" y="88" width="142" height="137" stroke-width="1.9"/>
+    </svg>
+    pumpkin-call
+  </a>
+  <nav aria-label="Site">
+    <a href="../">Home</a>
+    <a href="./" aria-current="page">Map</a>
+    <a href="../status/">Status</a>
+    <a href="../docs/">Docs</a>
+    <a href="https://github.com/qhashofficial/pumpkin-call">GitHub</a>
+  </nav>
+</header>
+
+<main class="map">
+  <h1>Look around a function</h1>
+  <p class="lead">Who calls it, what it calls and what is locked meanwhile<span data-if="fields" hidden>, and who else changes the fields it reads</span>.</p>
+
+  <form class="ask" role="search" id="ask">
+    <div class="box">
+      <label for="q">Function<span data-if="fields" hidden>, field</span> or lock</label>
+      <input id="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="found" aria-autocomplete="list">
+      <ul id="found" role="listbox" aria-label="Found in the map" hidden></ul>
+    </div>
+    <div class="box">
+      <label for="ref">Version</label>
+      <select id="ref"></select>
+    </div>
+  </form>
+  <p class="muted small" id="about"></p>
+  <button type="button" id="again" hidden>Try again</button>
+  <p class="small" id="try" hidden></p>
+  <noscript><p>The map needs JavaScript. The <a href="../docs/#install">program</a> answers the same questions in a terminal.</p></noscript>
+
+  <nav id="trail" aria-label="Trail" hidden></nav>
+  <p class="unseen" id="said" aria-live="polite"></p>
+  <div id="stage"></div>
+
+  <section id="limits" hidden>
+    <h2>What it can't tell</h2>
+    <ul>
+      <li>It covers the <span data-bind="crates.count"></span> crates of the server as compiled: <span data-bind="crates.names"></span>. Plugins, macros, tests, statics and derived code are missing.</li>
+      <li>A call marked possible goes through a trait or a type parameter. A function passed on as a value is listed where that happens, not where it is called later.</li>
+      <li>A lock shows where a function calls another function of the map while it can hold it. Code that locks, uses the value and unlocks without such a call leaves no trace.</li>
+      <li>What is listed as held is held by the function itself, not by its callers. The trail adds up only the functions you clicked through.</li>
+      <li>A lock is named by the type it guards. Two locks of the same type look the same.</li>
+      <li>It finds no deadlocks. It shows where to read.</li>
+    </ul>
+  </section>
+</main>
+
+<footer>
+  <p>Not affiliated with Pumpkin, Mojang or Microsoft. Code and maps are GPL-3.0-only.</p>
+  <p><a href="https://github.com/qhashofficial/pumpkin-call/issues">Report a problem</a> <a href="https://github.com/qhashofficial/pumpkin-call/security">Report a vulnerability</a> <a href="../docs/#safety">What this site loads</a></p>
+</footer>
+</body>
+</html>

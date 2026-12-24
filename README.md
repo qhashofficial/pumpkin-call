@@ -26,6 +26,7 @@ No account, nothing to install. [Codex, Cursor, VS Code and others](https://qhas
 ## Project Pages
 
 - [Website](https://qhashofficial.github.io/pumpkin-call/)
+- [Map](https://qhashofficial.github.io/pumpkin-call/map/)
 - [Status](https://qhashofficial.github.io/pumpkin-call/status/)
 - [Run it on your machine](https://qhashofficial.github.io/pumpkin-call/docs/#install)
 - [Tools](https://qhashofficial.github.io/pumpkin-call/docs/#tools)

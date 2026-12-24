@@ -127,3 +127,20 @@ Chrome on macOS, sample data and a local server with the published graphs.
 - In 65 seconds with a build running, Home asked GitHub's API five times and the server four times. In a hidden tab it asked for nothing.
 - With GitHub's limit used up it stops asking until the limit ends, also after a reload.
 - The probe passed against a local server, with 20 of 20 answers the same. It failed on a refused address, on a name that doesn't resolve and on another list of tools.
+
+### Map
+
+The published maps from GitHub, read by the page on a local server, in Edge 159 on macOS.
+
+| Compared with `pumpkin-call calls` by `scripts/map-verify.js` | Functions | Listed calls | Different |
+| --- | --- | --- | --- |
+| `master` at `a8c53eb2b919` | 425 | 2,376 | 0 |
+| five releases | 421 | 2,157 | 0 |
+| `master` at `782b55bc5813` in schema 4, with fields | 248 | 1,657 | 0 |
+
+- `master` is 4.0 MB. It shows a function 0.9 s after the click on the link, and 0.3 s once the browser has the map.
+- Without a network, with a wrong hash, an unknown schema or no list of versions the page says so, shows no data and offers another try.
+- A map that the browser kept is downloaded again if the index names another hash for the same commit.
+- A search, a trail with its locks, back and forward, a version in the address and the way from the search to a caller work, also with the keyboard only.
+- At 390 px nothing is wider than the screen, in light and dark.
+- WebKit of macOS 27 loads, searches, follows calls, goes back and changes the version. Safari itself, Firefox and phones are not tested.

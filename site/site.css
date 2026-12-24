@@ -198,7 +198,7 @@ tbody th code { font-weight: 600; }
 
   .intro { display: grid; grid-template-columns: minmax(0, 1fr) min(28vw, 27rem); column-gap: 3rem; }
   .intro > * { grid-column: 1; }
-  .intro .scene { grid-area: 1 / 2 / span 3; float: none; width: 100%; margin: 0; }
+  .intro .scene { grid-area: 1 / 2 / span 4; float: none; width: 100%; margin: 0; }
   table { font-size: 1rem; }
   .wide { display: table-cell; }
 
