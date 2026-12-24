@@ -12,7 +12,7 @@ live((feeds, { steps }, now) => {
     mark(name, state);
     bind(`${name}.value`, value);
     if (note !== undefined) bind(`${name}.note`, note);
-    bind(`${name}.when`, at ? `${silent ? "Last known" : "Seen"} ${ago(at, now)}` : "");
+    bind(`${name}.when`, at ? `${silent ? "Last known" : "Checked"} ${ago(at, now)}` : "");
     link(`${name}.url`, commit ? commitUrl(commit) : run ? runUrl(run) : null);
     link(`${name}.log`, log ? runUrl(log) : null);
     show(`${name}.log`, Boolean(log));

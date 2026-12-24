@@ -92,7 +92,7 @@ test("a source that went silent keeps its last answer and says so", () => {
   given.server = { ...given.server, at: now - 90, silent: true };
   const { steps } = describe(given, address, now);
   assert.deepEqual([steps.server.value, steps.server.at, steps.server.silent], ["No answer to you", now - 90, true]);
-  assert.deepEqual([steps.agents.value, steps.agents.at, steps.agents.silent], ["7", now - 90, true]);
+  assert.deepEqual([steps.agents.value, steps.agents.at, steps.agents.silent], ["7 times", now - 90, true]);
 });
 
 test("old news from GitHub is no proof that the builds stopped", () => {
@@ -112,7 +112,7 @@ test("new questions are counted from one answer of the server to the next", () =
   const given = feeds();
   given.server.before = { ...given.server.data, calls: { fires: 2, card: 3 } };
   const { agents } = describe(given, address, now).steps;
-  assert.deepEqual([agents.state, agents.value], ["busy", "7"]);
+  assert.deepEqual([agents.state, agents.value], ["busy", "7 times"]);
   assert.match(agents.note, /2 just now$/);
 });
 

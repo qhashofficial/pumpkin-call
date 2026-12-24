@@ -5,7 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' https://raw.githubusercontent.com https://api.github.com https://pumpkin-call.duckdns.org; base-uri 'none'; form-action 'none'">
 <title>pumpkin-call: a code map of Pumpkin</title>
-<meta name="description" content="Unofficial code map of the Pumpkin Minecraft server: calls, locks, dependencies, events and packets, with the file and the line.">
+<meta name="description" content="A code map of the Pumpkin Minecraft server: calls, locks, dependencies, events and packets.">
+<meta property="og:image" content="https://pumpkin-call.duckdns.org/banner.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="pumpkin-call, a code map of Pumpkin">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="site.css">
 <script type="module" src="home.js"></script>
@@ -136,9 +141,9 @@
         <svg class="cross"><use href="drawings.svg#bad"/></svg>
       </div>
       <div class="step">
-        <h3><a href="docs/#tools">Agents</a></h3>
+        <h3><a href="docs/#tools">Helped</a></h3>
         <p class="value" data-if="steps" hidden><span data-bind="agents.value"></span></p>
-        <p data-bind="agents.note">They ask and get a file and a line.</p>
+        <p data-bind="agents.note">Agents ask and get a file and a line.</p>
         <p class="when" data-bind="agents.when"></p>
       </div>
     </li>

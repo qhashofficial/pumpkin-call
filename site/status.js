@@ -223,7 +223,7 @@ function server(feeds, endpoint, checks, now) {
 
 function agents(feeds, endpoint) {
   const { server: live, status } = feeds;
-  if (!endpoint || !online(feeds)) return { state: "off", value: "Nobody yet", at: status.data?.checked_at };
+  if (!endpoint || !online(feeds)) return { state: "off", value: "Not yet", at: status.data?.checked_at };
   const probed = status.data?.endpoint?.server;
   const total = (data) => Object.values(data.calls).reduce((sum, calls) => sum + calls, 0);
   const source = live.data
@@ -234,8 +234,8 @@ function agents(feeds, endpoint) {
   const from = day.format(new Date(source.started_at * 1000));
   return {
     state: news > 0 ? "busy" : live.silent ? "off" : "ok",
-    value: digits.format(source.calls),
-    note: `Questions since ${from}, our checks included${news > 0 ? `. ${digits.format(news)} just now` : ""}`,
+    value: `${digits.format(source.calls)} ${source.calls === 1 ? "time" : "times"}`,
+    note: `Since ${from}, our checks included${news > 0 ? `. ${digits.format(news)} just now` : ""}`,
     at: source.at,
     silent: live.silent,
   };
