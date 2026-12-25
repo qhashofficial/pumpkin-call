@@ -1,0 +1,269 @@
+{
+  "schema": "8",
+  "tool": {
+    "version": "0.1.0",
+    "commit": "c1f2426080000e44fe74626e2623174eb52ad558"
+  },
+  "master": {
+    "commit": "87cc42ad5031651bcb2775b4c181e25f38b39b27",
+    "commit_date": "2026-12-25T19:55:06+03:00",
+    "sha256": "83d6e11fbc43dce7eb9204161ef2ee0afb72af3ace5cd5cf22df6dc37566ca02",
+    "calls": "4e4c3016232d402bf0b069974388319b6967ddce5f9c3228502115024a5cb837",
+    "calls_schema": "3",
+    "indexed_at": 1798219557,
+    "counts": {
+      "added_in": 407,
+      "api": 511,
+      "bedrock_packet": 111,
+      "block": 213,
+      "block_entity": 51,
+      "command": 90,
+      "compiled call": 197624,
+      "compiled function": 52815,
+      "config": 245,
+      "data_table": 110,
+      "dispatched_in": 126,
+      "entity": 154,
+      "event": 285,
+      "executed_by": 217,
+      "file": 1616,
+      "fires": 321,
+      "fn": 36989,
+      "function passed on": 1651,
+      "goal": 176,
+      "handled_by": 126,
+      "has_goal": 328,
+      "implemented_by": 1924,
+      "item": 59,
+      "java_packet": 264,
+      "permission": 93,
+      "reads": 414,
+      "registered_in": 567,
+      "requires": 90,
+      "sent_by": 815,
+      "spawn_rule": 20,
+      "uses": 20550,
+      "wit_function": 1930,
+      "wit_type": 1204
+    },
+    "warnings": 0
+  },
+  "releases": [
+    {
+      "tag": "0.1.0-dev+26.2-26.45",
+      "commit": "8d0d0d311778cb0aecb5fc957d571a38f286fda0",
+      "commit_date": "2026-09-04T20:08:43+02:00",
+      "sha256": "4553d1eb2b9bf25359cef05f7ea12c46c6b7e70bb91c3744c9b75995c4b98a80",
+      "calls": "48c3979765b04f6857465f0409c3c3e601508476e700082c81417c5845461780",
+      "calls_schema": "3"
+    },
+    {
+      "tag": "0.2.0+26.3-26.51",
+      "commit": "204a94ed895f041a845630d5a23c094705a0704e",
+      "commit_date": "2026-09-20T14:14:15+02:00",
+      "sha256": "21df8169591815f2d8feed157e2c232e1f752d2687c0579c6928d6586bf74d44",
+      "calls": "02aa494e9c9816789ad46a491fae61e5bda4c081d06d75dc07ba777ffd64e025",
+      "calls_schema": "3"
+    },
+    {
+      "tag": "0.2.1+26.3-26.51",
+      "commit": "224f9f8144ca53a8d0800acb87607d714196e2a6",
+      "commit_date": "2026-10-24T12:06:37+02:00",
+      "sha256": "6508d0688046bdef8acb3df70e73e37c11c0c1865609d6a5ae0e820e095e5d3c",
+      "calls": "9b6153d3d30d35e297ed282727b663d87d1cd97d03cb2dfe01db6f2d3134492f",
+      "calls_schema": "3"
+    },
+    {
+      "tag": "0.2.2+26.3-26.60",
+      "commit": "eda69440e6369c5f8a05c3f69fc809c40dab93a6",
+      "commit_date": "2026-11-08T13:09:58+01:00",
+      "sha256": "e90d1b71e4eeabe703ac8f2b4c67a25a3ff44872ff1157741aebbe7990f47c19",
+      "calls": "4ee2405052905d6b2938eb03a51ce2f1689befbd78438fc06de03de0de9a48cb",
+      "calls_schema": "3"
+    },
+    {
+      "tag": "0.3.0+26.4-26.70",
+      "commit": "6f6321a824462476d958f854b29c11bf005e6993",
+      "commit_date": "2026-12-12T12:26:33+01:00",
+      "sha256": "b05c3362825dda78c817a30c6ad354553b190249ccc49bc0905bc9f602496dd4",
+      "calls": "897b2caacb94f667de1053abe985b100dc2d8c77e9ba3b6fa638dcd1b1b2ee7b",
+      "calls_schema": "3"
+    }
+  ],
+  "log": [
+    {
+      "commit": "677b03a1ce5240091b2d96058a5705195e069ab7",
+      "date": "2026-12-23",
+      "subject": "fix(wasm): avoid double deletion of guest-owned resources (#4641)",
+      "report": null
+    },
+    {
+      "commit": "dfee23ca5bd7363f662c1b341cd978cd7a6435bf",
+      "date": "2026-12-23",
+      "subject": "feat(console): Add ASCII art that was wanted in a poll (#5349)",
+      "report": "diffs/master/2026-12-23-dfee23ca5-pr5349.md"
+    },
+    {
+      "commit": "37c8488d31bf90a7d76aa543a43acdea3b88549e",
+      "date": "2026-12-23",
+      "subject": "fix(block): match vanilla brushing for suspicious sand and gravel (#5347)",
+      "report": "diffs/master/2026-12-23-37c8488d3-pr5347.md"
+    },
+    {
+      "commit": "67a5f7408ebb43da3e7695bf2e9dbd81e1a73f3a",
+      "date": "2026-12-23",
+      "subject": "fix(datapack): join mcfunction lines ending in backslash (#4795)",
+      "report": null
+    },
+    {
+      "commit": "e3d25c537429768a80792adafcd78eda5d4b76cd",
+      "date": "2026-12-24",
+      "subject": "fix(nbt): propagate serialization errors to prevent truncated saves (#5359)",
+      "report": null
+    },
+    {
+      "commit": "219fb1a1c13c2cee505748389e6d6247a685f462",
+      "date": "2026-12-24",
+      "subject": "fix(world): retry failed region flushes when chunk hashes match (#5360)",
+      "report": null
+    },
+    {
+      "commit": "00a490d2123b1897c12f51d69752f1cfd8821b5f",
+      "date": "2026-12-24",
+      "subject": "fix(block): match vanilla shelf interactions and powered connections (#5356)",
+      "report": "diffs/master/2026-12-24-00a490d21-pr5356.md"
+    },
+    {
+      "commit": "949954bda795bf3048ec4ae23f7a79bf328e91a0",
+      "date": "2026-12-24",
+      "subject": "perf(entity): skip the vehicle lock for entities that aren't riding (#5084)",
+      "report": null
+    },
+    {
+      "commit": "698f845fc5d3da4be176bd2304693865aae012fb",
+      "date": "2026-12-24",
+      "subject": "fix(world): send block events to players within 64 blocks (#5339)",
+      "report": null
+    },
+    {
+      "commit": "df87ae55a7dd10f35125db3e6f82508ce08f5497",
+      "date": "2026-12-24",
+      "subject": "refactor(world): move cold World methods out of mod.rs (move-only, part 2) (#5342)",
+      "report": "diffs/master/2026-12-24-df87ae55a-pr5342.md"
+    },
+    {
+      "commit": "a8c53eb2b9196e78d009722a5d54318fc53158da",
+      "date": "2026-12-24",
+      "subject": "fix(block): match vanilla chiseled bookshelf interactions and storage (#5363)",
+      "report": "diffs/master/2026-12-24-a8c53eb2b-pr5363.md"
+    },
+    {
+      "commit": "32965c5c382e3e857680607b77b3b552356e7d04",
+      "date": "2026-12-24",
+      "subject": "fix(command): keep the namespace in template names for /place template (#5316)",
+      "report": null
+    },
+    {
+      "commit": "418af10010dbaf8826ce46c90b9c00f5cd25407c",
+      "date": "2026-12-24",
+      "subject": "fix(entity): a passenger's chunk view follows its vehicle (#4826)",
+      "report": null
+    },
+    {
+      "commit": "0d3e25ce7c7fe9b3ac679fc4ae4e1f14392f6c28",
+      "date": "2026-12-24",
+      "subject": "fix(world): send the new world's clock when a player changes world (#4952)",
+      "report": null
+    },
+    {
+      "commit": "d75f02e0710aed8e00dcb5982657b5249bdb1f44",
+      "date": "2026-12-24",
+      "subject": "fix(ai): treat open doors as open when pathfinding (#5367)",
+      "report": null
+    },
+    {
+      "commit": "2abfd3266a6f3f47ec55e1a51ec09024f5e3c10a",
+      "date": "2026-12-24",
+      "subject": "fix(tests): prevent worker leaks and improve test performance (#5346)",
+      "report": null
+    },
+    {
+      "commit": "33496e980777b9b5b59f5448efd67df10a15e467",
+      "date": "2026-12-24",
+      "subject": "refactor(world): move more World methods out of mod.rs and split explosion.rs (move-only, part 3) (#5365)",
+      "report": "diffs/master/2026-12-24-33496e980-pr5365.md"
+    },
+    {
+      "commit": "afed23d0423d302c74d1992d3b7215412b0ec9ef",
+      "date": "2026-12-24",
+      "subject": "feat(scoreboard): Java scoreboard parity (#4962)",
+      "report": "diffs/master/2026-12-24-afed23d04-pr4962.md"
+    },
+    {
+      "commit": "c61deff10fb213c108d61c22c55c8946ec143215",
+      "date": "2026-12-24",
+      "subject": "fix: prepare pumpkin for Rust 1.101 (#4743)",
+      "report": null
+    },
+    {
+      "commit": "7885fe15faa4290510153275b1c7905e51785566",
+      "date": "2026-12-25",
+      "subject": "fix(block): restore potent sulfur geysers and natural pool generation (#5387)",
+      "report": "diffs/master/2026-12-25-7885fe15f-pr5387.md"
+    },
+    {
+      "commit": "b34b04f1985288b6f6fd5977ebf9727a94951d5a",
+      "date": "2026-12-25",
+      "subject": "test(world): extract the pending post-processing save assertion (#5391)",
+      "report": null
+    },
+    {
+      "commit": "731287dd6026db5f6c08bdb7b02aa05897bc4307",
+      "date": "2026-12-24",
+      "subject": "fix: prevent crash when a command block runs a plugin command (#5389)",
+      "report": null
+    },
+    {
+      "commit": "c15888cd323d69f0d13fc3bc187ed555de8e8fb7",
+      "date": "2026-12-25",
+      "subject": "fix(block): match vanilla decorated pot interactions and drops (#5384)",
+      "report": "diffs/master/2026-12-25-c15888cd3-pr5384.md"
+    },
+    {
+      "commit": "7d077c2593a42659cb0e5dc56363361a9ce7c86b",
+      "date": "2026-12-25",
+      "subject": "fix(world): prevent chunk status case mismatch from overwriting chunk (#5038)",
+      "report": null
+    },
+    {
+      "commit": "42a854d0f40638d61a191a1e5832da9c6c67254a",
+      "date": "2026-12-25",
+      "subject": "fix(plugins): Undo WIT breakage from Java 26.4.1 (#5294)",
+      "report": "diffs/master/2026-12-25-42a854d0f-pr5294.md"
+    },
+    {
+      "commit": "8d6eb2b01cae203da47e3c519f059db3aa115f41",
+      "date": "2026-12-25",
+      "subject": "fix(world): preserve hardcore settings, version history and game time in level.dat (#5399)",
+      "report": null
+    },
+    {
+      "commit": "dfd6efc20a6cf6a47c884fed0cdd10fc5d8dcef2",
+      "date": "2026-12-25",
+      "subject": "fix(net): keep partly read packets when a keep-alive is due (#5397)",
+      "report": null
+    },
+    {
+      "commit": "62194d0e02a43a3cc23e04fe4c90bf67f72951cc",
+      "date": "2026-12-25",
+      "subject": "fix(net): clean up stalled Java joins (#5072)",
+      "report": null
+    },
+    {
+      "commit": "87cc42ad5031651bcb2775b4c181e25f38b39b27",
+      "date": "2026-12-25",
+      "subject": "chore(release): bump version to 0.3.1+26.4.1-26.70 (#5400)",
+      "report": null
+    }
+  ]
+}
