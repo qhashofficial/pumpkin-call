@@ -1,0 +1,188 @@
+{
+  "schema": 1,
+  "checked_at": 1798298562,
+  "ok": false,
+  "index": {
+    "commit": "87cc42ad5031651bcb2775b4c181e25f38b39b27",
+    "pumpkin": "7a8734e1bfb2aeb94f0c0cdfd4fe6bf9936a1144",
+    "behind_since": 1798228350,
+    "ok": false
+  },
+  "endpoint": {
+    "url": "https://pumpkin-call.duckdns.org/v1",
+    "ok": true,
+    "launched": true,
+    "since": 1798098873,
+    "failed": [],
+    "latency_ms": 656,
+    "tools_hash": "d474115a1a8205b1b046be029aae5a702555a97a47f21dc47ffcc939962cb9a3",
+    "answers": {
+      "same": 20,
+      "asked": 20
+    },
+    "server": {
+      "version": "0.1.0",
+      "started_at": 1798181538,
+      "calls": 2720
+    },
+    "days": [
+      {
+        "day": "2026-12-24",
+        "checks": 68,
+        "passed": 68
+      },
+      {
+        "day": "2026-12-25",
+        "checks": 100,
+        "passed": 100
+      },
+      {
+        "day": "2026-12-26",
+        "checks": 65,
+        "passed": 65
+      }
+    ]
+  },
+  "runs": [
+    {
+      "conclusion": "failure",
+      "id": 51965710172,
+      "number": 267,
+      "started_at": "2026-12-26T15:07:13Z",
+      "workflow": "Probe"
+    },
+    {
+      "conclusion": "failure",
+      "id": 51963959338,
+      "number": 266,
+      "started_at": "2026-12-26T14:52:12Z",
+      "workflow": "Probe"
+    },
+    {
+      "conclusion": "failure",
+      "id": 51963957303,
+      "number": 279,
+      "started_at": "2026-12-26T14:52:11Z",
+      "workflow": "Index"
+    },
+    {
+      "conclusion": "failure",
+      "id": 51962270074,
+      "number": 265,
+      "started_at": "2026-12-26T14:37:20Z",
+      "workflow": "Probe"
+    },
+    {
+      "conclusion": "cancelled",
+      "id": 51962267616,
+      "number": 278,
+      "started_at": "2026-12-26T14:37:19Z",
+      "workflow": "Index"
+    },
+    {
+      "conclusion": "failure",
+      "id": 51961358816,
+      "number": 264,
+      "started_at": "2026-12-26T14:29:35Z",
+      "workflow": "Probe"
+    },
+    {
+      "conclusion": "failure",
+      "id": 51960543047,
+      "number": 263,
+      "started_at": "2026-12-26T14:22:18Z",
+      "workflow": "Probe"
+    },
+    {
+      "conclusion": "failure",
+      "id": 51960540780,
+      "number": 277,
+      "started_at": "2026-12-26T14:22:17Z",
+      "workflow": "Index"
+    },
+    {
+      "conclusion": "failure",
+      "id": 51958832940,
+      "number": 262,
+      "started_at": "2026-12-26T14:07:37Z",
+      "workflow": "Probe"
+    },
+    {
+      "conclusion": "cancelled",
+      "id": 51958830878,
+      "number": 276,
+      "started_at": "2026-12-26T14:07:36Z",
+      "workflow": "Index"
+    },
+    {
+      "conclusion": "failure",
+      "id": 51957125453,
+      "number": 261,
+      "started_at": "2026-12-26T13:52:33Z",
+      "workflow": "Probe"
+    },
+    {
+      "conclusion": "failure",
+      "id": 51957123371,
+      "number": 275,
+      "started_at": "2026-12-26T13:52:32Z",
+      "workflow": "Index"
+    },
+    {
+      "conclusion": "failure",
+      "id": 51955465326,
+      "number": 260,
+      "started_at": "2026-12-26T13:37:34Z",
+      "workflow": "Probe"
+    },
+    {
+      "conclusion": "cancelled",
+      "id": 51955463293,
+      "number": 274,
+      "started_at": "2026-12-26T13:37:33Z",
+      "workflow": "Index"
+    },
+    {
+      "conclusion": "failure",
+      "id": 51953765756,
+      "number": 259,
+      "started_at": "2026-12-26T13:22:21Z",
+      "workflow": "Probe"
+    },
+    {
+      "conclusion": "failure",
+      "id": 51953763778,
+      "number": 273,
+      "started_at": "2026-12-26T13:22:20Z",
+      "workflow": "Index"
+    },
+    {
+      "conclusion": "failure",
+      "id": 51952052495,
+      "number": 258,
+      "started_at": "2026-12-26T13:07:20Z",
+      "workflow": "Probe"
+    },
+    {
+      "conclusion": "failure",
+      "id": 51952050247,
+      "number": 272,
+      "started_at": "2026-12-26T13:07:19Z",
+      "workflow": "Index"
+    },
+    {
+      "conclusion": "failure",
+      "id": 51950413602,
+      "number": 257,
+      "started_at": "2026-12-26T12:52:33Z",
+      "workflow": "Probe"
+    },
+    {
+      "conclusion": "cancelled",
+      "id": 51950411658,
+      "number": 271,
+      "started_at": "2026-12-26T12:52:32Z",
+      "workflow": "Index"
+    }
+  ]
+}
