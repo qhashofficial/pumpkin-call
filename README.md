@@ -15,6 +15,9 @@
   <a href="https://pumpkin-call.duckdns.org/docs/#connect"><img src="https://img.shields.io/badge/works%20over-MCP-14794c" alt="Works over MCP"></a>
 </p>
 
+> [!NOTE]
+> The map stops at 25 December 2026. Pumpkin changed how its plugin API is built, and the map has to learn to read it. The fix comes by 31 December.
+
 Calls, locks, dependencies, events, packets, commands, config, game data, the plugin API and what changed between versions.
 
 ```
