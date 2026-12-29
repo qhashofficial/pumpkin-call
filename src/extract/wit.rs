@@ -296,6 +296,36 @@ fn link_declared(defs: &Defs, index: &Index, g: &mut Graph) {
             link_one(defs, f, "", index, g);
         }
     }
+    if !methods.is_empty() {
+        link_events(defs, index, g);
+    }
+}
+
+/// Links the accessors of events to the function that reads or writes the event. Pumpkin's
+/// build writes the accessors themselves, so the sources hold only these two.
+fn link_events(defs: &Defs, index: &Index, g: &mut Graph) {
+    // `get-block-break`, but `teleport-details` for a part added later: only setters have a prefix.
+    for (sets, ident) in [(false, "get_event_inner"), (true, "set_event_inner")] {
+        let Some(f) = defs
+            .fns_named(ident)
+            .find(|f| f.krate == "pumpkin_wasm_host")
+        else {
+            continue;
+        };
+        let mut accessors: Vec<&String> = index
+            .funcs
+            .iter()
+            .filter(|((module, resource, item), _)| {
+                module == "event" && resource == "event" && item.starts_with("set_") == sets
+            })
+            .map(|(_, wit)| wit)
+            .collect();
+        accessors.sort();
+        for wit in accessors {
+            let key = defs.fn_node(g, &f.key);
+            g.add_edge(Edge::new(wit, &key, "implemented_by", &f.file, f.line));
+        }
+    }
 }
 
 fn link_one(defs: &Defs, f: &FnDef, resource: &str, index: &Index, g: &mut Graph) {

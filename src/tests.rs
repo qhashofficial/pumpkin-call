@@ -344,6 +344,22 @@ interface %world {
 pub fn get_block_by_id(id: u16) -> bool { false }
 ",
     ),
+    (
+        "crates/pumpkin-plugin-wit/v0.2/event.wit",
+        "package pumpkin:plugin@0.2.1;
+
+interface event {
+    resource event {
+        get-block-break: func() -> bool;
+        set-block-break: func(cancelled: bool);
+    }
+}
+",
+    ),
+    (
+        "crates/pumpkin-wasm-host/src/events.rs",
+        "fn get_event_inner() {}\nfn set_event_inner() {}\n",
+    ),
     ("crates/pumpkin-plugin-api/Cargo.toml", "[package]\nname = \"pumpkin-plugin-api\"\n"),
     (
         "crates/pumpkin-plugin-api/src/lib.rs",
@@ -495,6 +511,10 @@ fn layers_link_the_right_code() -> Result<()> {
     assert_eq!(
         out_to(&g, "wit:v0.2/world/get-block-by-id", "implemented_by"),
         ["fn:pumpkin_plugin_host::world_blocks::get_block_by_id"]
+    );
+    assert_eq!(
+        out_to(&g, "wit:v0.2/event/event.set-block-break", "implemented_by"),
+        ["fn:pumpkin_wasm_host::events::set_event_inner"]
     );
     assert!(out_to(&g, "wit:v0.2/player/player.kick", "implemented_by").is_empty());
 
