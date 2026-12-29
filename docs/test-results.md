@@ -21,6 +21,19 @@ Pumpkin `master` at `486247a9d10f`, macOS on arm64, Rust 1.99.0.
 - The largest of 130,773 answers had 12.7 KB. The limit is 32 KB.
 - An MCP answer takes about 0.1 s from downloaded maps and 2.5 s in a checkout.
 
+### The plugin API declared with `#[api]`
+
+Since 25 December 2026 Pumpkin declares most of its plugin API in `pumpkin-plugin-host` and generates the WIT from it.
+
+| Version | Functions in the WIT | Linked to their code |
+| --- | --- | --- |
+| master cfe644483a03 | 1,930 | 1,924 |
+| 0.3.1+26.4.1-26.70 | 1,930 | 1,924 |
+| 0.3.0+26.4-26.70, declared the old way | 1,920 | 1,914 |
+
+- The other six are functions a plugin has and the server calls.
+- The graph of 0.3.0 has the same SHA-256 as the published one.
+
 ## The call map
 
 Pumpkin `master` at `782b55bc5813`, macOS on arm64, Rust 1.99.0.
