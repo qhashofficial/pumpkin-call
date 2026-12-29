@@ -1,5 +1,5 @@
 //! The WIT plugin API (`crates/pumpkin-plugin-wit/v*`) and the host functions that
-//! implement it in the Wasm host crates.
+//! implement it: `Host*` traits in the Wasm host crates, or `#[api]` declarations.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -10,7 +10,7 @@ use serde_json::json;
 use wit_parser::{FunctionKind, Resolve, Stability, TypeDefKind};
 
 use super::obj;
-use crate::defs::Defs;
+use crate::defs::{Defs, FnDef};
 use crate::graph::{Edge, Graph, Node};
 use crate::source::{Source, code, rel_path};
 
@@ -28,7 +28,10 @@ pub fn extract(src: &Source, defs: &Defs, g: &mut Graph) {
     versions.sort();
     for version in &versions {
         match api(src, &base.join(version), version, g) {
-            Ok(index) => link_hosts(src, defs, version, versions.len() == 1, &index, g),
+            Ok(index) => {
+                link_hosts(src, defs, version, versions.len() == 1, &index, g);
+                link_declared(defs, &index, g);
+            }
             // The errors around the cause name the directory, which is another one every time.
             Err(err) => {
                 let cause = err.root_cause();
@@ -270,6 +273,61 @@ fn link_hosts(src: &Source, defs: &Defs, version: &str, only: bool, index: &Inde
             );
         }
     }
+}
+
+/// The crate whose `#[api]` declarations Pumpkin's API compiler turns into the WIT.
+const DECLARING_CRATE: &str = "pumpkin_plugin_host";
+
+/// Links the functions declared with `#[api]` to the WIT functions generated from them.
+fn link_declared(defs: &Defs, index: &Index, g: &mut Graph) {
+    let mut methods: HashSet<usize> = HashSet::new();
+    for imp in defs.impls.iter().filter(|i| i.krate == DECLARING_CRATE) {
+        methods.extend(&imp.fns);
+        let Some(api) = imp.api.as_ref().filter(|a| a.resource) else {
+            continue;
+        };
+        let resource = api.name.as_ref().unwrap_or(&imp.self_ty).to_snake_case();
+        for &fi in &imp.fns {
+            link_one(defs, &defs.fns[fi], &resource, index, g);
+        }
+    }
+    for (fi, f) in defs.fns.iter().enumerate() {
+        if f.krate == DECLARING_CRATE && f.api.is_some() && !methods.contains(&fi) {
+            link_one(defs, f, "", index, g);
+        }
+    }
+}
+
+fn link_one(defs: &Defs, f: &FnDef, resource: &str, index: &Index, g: &mut Graph) {
+    if f.test || f.api.as_ref().is_some_and(|a| a.skip) {
+        return;
+    }
+    let ident = f.ident.trim_start_matches("r#");
+    let item = match f.api.as_ref().and_then(|a| a.name.as_deref()) {
+        Some(name) => name.to_snake_case(),
+        None if ident == "new" && !resource.is_empty() => "constructor".into(),
+        None => ident.to_snake_case(),
+    };
+    let wit = index
+        .funcs
+        .get(&(interface(defs, &f.file), resource.to_string(), item));
+    if let Some(wit) = wit {
+        let key = defs.fn_node(g, &f.key);
+        g.add_edge(Edge::new(wit, &key, "implemented_by", &f.file, f.line));
+    }
+}
+
+/// The interface a file declares, as a Rust module: its `API_INTERFACE`, or else its name.
+fn interface(defs: &Defs, file: &str) -> String {
+    defs.consts
+        .get("API_INTERFACE")
+        .into_iter()
+        .flatten()
+        .find(|c| c.file == file)
+        .and_then(|c| c.str_value.as_deref())
+        .or_else(|| Path::new(file).file_stem()?.to_str())
+        .unwrap_or("")
+        .to_snake_case()
 }
 
 /// Crates that implement a WIT version on the host side.

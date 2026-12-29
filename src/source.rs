@@ -332,6 +332,39 @@ pub fn line(span: Span) -> u32 {
     span.start().line as u32
 }
 
+/// The options of an `#[api]` attribute that name what it declares.
+#[derive(Default)]
+pub struct Api {
+    pub resource: bool,
+    pub skip: bool,
+    pub name: Option<String>,
+}
+
+/// The `#[api]` attribute of an item: a part of the plugin API declared in Rust.
+pub fn api(attrs: &[Attribute]) -> Option<Api> {
+    let attr = attrs
+        .iter()
+        .find(|a| a.path().segments.last().is_some_and(|s| s.ident == "api"))?;
+    let mut api = Api::default();
+    // Without options there is nothing to parse, and that is not an error.
+    let options = attr.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated);
+    for option in options.unwrap_or_default() {
+        match &option {
+            Meta::Path(p) if p.is_ident("resource") => api.resource = true,
+            Meta::Path(p) if p.is_ident("skip") => api.skip = true,
+            Meta::NameValue(nv) if nv.path.is_ident("name") => {
+                if let Expr::Lit(lit) = &nv.value
+                    && let Lit::Str(s) = &lit.lit
+                {
+                    api.name = Some(s.value());
+                }
+            }
+            _ => {}
+        }
+    }
+    Some(api)
+}
+
 /// The `///` and `#[doc]` text of an item, one line per attribute, as written.
 pub fn doc(attrs: &[Attribute]) -> String {
     let mut lines = Vec::new();

@@ -305,8 +305,43 @@ interface player {
         /// Updates the skin.
         set-skin: func(skin: string);
         kick: func();
+        get-health: func() -> f32;
+        clone: func() -> player;
     }
 }
+",
+    ),
+    ("crates/pumpkin-plugin-host/Cargo.toml", "[package]\nname = \"pumpkin-plugin-host\"\n"),
+    (
+        "crates/pumpkin-plugin-host/src/player_state.rs",
+        "pub const API_INTERFACE: &str = \"player\";
+pub const API_SINCE: &str = \"0.1.0\";
+
+#[api(resource, name = \"player\", mapped)]
+impl PlayerHandle {
+    pub async fn get_health(&self) -> f32 { 0.0 }
+    #[api(name = \"clone\")]
+    pub fn clone_player(&self) -> Self { todo!() }
+    #[api(skip)]
+    pub fn kick(&self) {}
+}
+",
+    ),
+    (
+        "crates/pumpkin-plugin-wit/v0.2/world.wit",
+        "package pumpkin:plugin@0.2.1;
+
+interface %world {
+    get-block-by-id: func(id: u16) -> bool;
+}
+",
+    ),
+    (
+        "crates/pumpkin-plugin-host/src/world_blocks.rs",
+        "pub const API_INTERFACE: &str = \"world\";
+
+#[api(blocking)]
+pub fn get_block_by_id(id: u16) -> bool { false }
 ",
     ),
     ("crates/pumpkin-plugin-api/Cargo.toml", "[package]\nname = \"pumpkin-plugin-api\"\n"),
@@ -405,6 +440,7 @@ fn layers_link_the_right_code() -> Result<()> {
     let dir = tempfile::tempdir()?;
     fixture(dir.path())?;
     let g = extract::index(dir.path())?;
+    assert_eq!(g.warnings, Vec::<String>::new());
 
     let packet = g
         .node("packet:java:serverbound:play:use_item")
@@ -447,6 +483,18 @@ fn layers_link_the_right_code() -> Result<()> {
     assert_eq!(
         out_to(&g, "wit:v0.2/player/player.set-skin", "implemented_by"),
         ["fn:pumpkin_wasm_host::player::<PluginHostState as HostPlayer>::set_skin"]
+    );
+    assert_eq!(
+        out_to(&g, "wit:v0.2/player/player.get-health", "implemented_by"),
+        ["fn:pumpkin_plugin_host::player_state::PlayerHandle::get_health"]
+    );
+    assert_eq!(
+        out_to(&g, "wit:v0.2/player/player.clone", "implemented_by"),
+        ["fn:pumpkin_plugin_host::player_state::PlayerHandle::clone_player"]
+    );
+    assert_eq!(
+        out_to(&g, "wit:v0.2/world/get-block-by-id", "implemented_by"),
+        ["fn:pumpkin_plugin_host::world_blocks::get_block_by_id"]
     );
     assert!(out_to(&g, "wit:v0.2/player/player.kick", "implemented_by").is_empty());
 

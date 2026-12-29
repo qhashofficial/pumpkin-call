@@ -16,6 +16,7 @@ facts = [
   { node = "packet:bedrock:serverbound:SText", out = "handled_by" },
   { node = "packet:bedrock:clientbound:CSetTime", out = "sent_by" },
   { node = "wit:v0.2/player/player.set-skin", out = "implemented_by" },
+  { node = "wit:v0.2/world/get-block-by-id", out = "implemented_by" },
   { node = "wit-type:v0.2/player/player" },
   { node = "api:pumpkin_plugin_api::Plugin::on_load" },
   { node = "config:networking.java.view_distance", in = "reads" },

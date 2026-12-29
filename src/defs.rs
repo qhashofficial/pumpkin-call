@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use syn::spanned::Spanned;
 
 use crate::graph::{Graph, Node};
-use crate::source::{self, Ctx, FnItem, Hooks, Source, SourceFile};
+use crate::source::{self, Api, Ctx, FnItem, Hooks, Source, SourceFile};
 
 pub struct FnDef {
     pub key: String,
@@ -25,6 +25,7 @@ pub struct FnDef {
     pub doc: String,
     pub is_async: bool,
     pub test: bool,
+    pub api: Option<Api>,
     /// Read off a macro call, not written as a `fn`.
     pub from_macro: bool,
 }
@@ -55,6 +56,7 @@ pub struct StructDef {
 
 pub struct ImplDef {
     pub self_ty: String,
+    pub api: Option<Api>,
     pub trait_ident: Option<String>,
     /// Trait path resolved through the file's imports.
     pub trait_path: Option<String>,
@@ -228,6 +230,7 @@ impl Hooks for Collector<'_> {
                 let fns = self.macro_methods(file, ctx, i, &self_ty, trait_ident.as_deref());
                 self.defs.impls.push(ImplDef {
                     self_ty,
+                    api: source::api(&i.attrs),
                     trait_ident,
                     trait_path,
                     krate: file.krate.clone(),
@@ -263,6 +266,7 @@ impl Hooks for Collector<'_> {
             doc: source::doc(f.attrs),
             is_async: f.sig.asyncness.is_some(),
             test: ctx.test,
+            api: source::api(f.attrs),
             from_macro: false,
         });
         // Methods belong to the innermost impl of the same file that is still open.
@@ -359,6 +363,7 @@ impl Collector<'_> {
                     doc: source::doc(&m.attrs),
                     is_async: false,
                     test: ctx.test,
+                    api: None,
                     from_macro: true,
                 });
             }
@@ -511,11 +516,13 @@ impl Defs {
                     doc: String::new(),
                     is_async: false,
                     test: call.test,
+                    api: None,
                     from_macro: true,
                 });
             }
             self.impls.push(ImplDef {
                 self_ty: imp.self_ty.clone(),
+                api: None,
                 trait_ident: Some(trait_ident),
                 trait_path: Some(trait_path),
                 krate: call.krate.clone(),
