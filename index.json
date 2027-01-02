@@ -1,0 +1,517 @@
+{
+  "schema": "8",
+  "tool": {
+    "version": "0.1.0",
+    "commit": "932005e3bfd62fa19a95f904a7c62b9c37fef31b"
+  },
+  "master": {
+    "commit": "6ce0920044e3555649ce978f7a54c128ada437ab",
+    "commit_date": "2027-01-02T02:48:26+03:00",
+    "sha256": "7647cb8b114901cb2e4f5965f6c326a7a9c68f26b5b13b86c1207616060c02ea",
+    "calls": "36a990ee3ef3d2edaeb927c7c060a69ea18bb063e24cdf11e97c03a19f741563",
+    "calls_schema": "3",
+    "indexed_at": 1798849104,
+    "counts": {
+      "added_in": 408,
+      "api": 509,
+      "bedrock_packet": 111,
+      "block": 213,
+      "block_entity": 51,
+      "command": 90,
+      "compiled call": 177201,
+      "compiled function": 46794,
+      "config": 246,
+      "data_table": 110,
+      "dispatched_in": 127,
+      "entity": 154,
+      "event": 285,
+      "executed_by": 217,
+      "file": 1666,
+      "fires": 334,
+      "fn": 37631,
+      "function passed on": 1977,
+      "goal": 177,
+      "handled_by": 127,
+      "has_goal": 328,
+      "implemented_by": 1924,
+      "item": 59,
+      "java_packet": 264,
+      "permission": 93,
+      "reads": 439,
+      "registered_in": 567,
+      "requires": 90,
+      "sent_by": 830,
+      "spawn_rule": 20,
+      "uses": 21138,
+      "wit_function": 1930,
+      "wit_type": 1181
+    },
+    "warnings": 0
+  },
+  "releases": [
+    {
+      "tag": "0.1.0-dev+26.2-26.45",
+      "commit": "8d0d0d311778cb0aecb5fc957d571a38f286fda0",
+      "commit_date": "2026-09-04T20:08:43+02:00",
+      "sha256": "4553d1eb2b9bf25359cef05f7ea12c46c6b7e70bb91c3744c9b75995c4b98a80",
+      "calls": "48c3979765b04f6857465f0409c3c3e601508476e700082c81417c5845461780",
+      "calls_schema": "3"
+    },
+    {
+      "tag": "0.2.0+26.3-26.51",
+      "commit": "204a94ed895f041a845630d5a23c094705a0704e",
+      "commit_date": "2026-09-20T14:14:15+02:00",
+      "sha256": "21df8169591815f2d8feed157e2c232e1f752d2687c0579c6928d6586bf74d44",
+      "calls": "02aa494e9c9816789ad46a491fae61e5bda4c081d06d75dc07ba777ffd64e025",
+      "calls_schema": "3"
+    },
+    {
+      "tag": "0.2.1+26.3-26.51",
+      "commit": "224f9f8144ca53a8d0800acb87607d714196e2a6",
+      "commit_date": "2026-10-24T12:06:37+02:00",
+      "sha256": "6508d0688046bdef8acb3df70e73e37c11c0c1865609d6a5ae0e820e095e5d3c",
+      "calls": "9b6153d3d30d35e297ed282727b663d87d1cd97d03cb2dfe01db6f2d3134492f",
+      "calls_schema": "3"
+    },
+    {
+      "tag": "0.2.2+26.3-26.60",
+      "commit": "eda69440e6369c5f8a05c3f69fc809c40dab93a6",
+      "commit_date": "2026-11-08T13:09:58+01:00",
+      "sha256": "e90d1b71e4eeabe703ac8f2b4c67a25a3ff44872ff1157741aebbe7990f47c19",
+      "calls": "4ee2405052905d6b2938eb03a51ce2f1689befbd78438fc06de03de0de9a48cb",
+      "calls_schema": "3"
+    },
+    {
+      "tag": "0.3.0+26.4-26.70",
+      "commit": "6f6321a824462476d958f854b29c11bf005e6993",
+      "commit_date": "2026-12-12T12:26:33+01:00",
+      "sha256": "b05c3362825dda78c817a30c6ad354553b190249ccc49bc0905bc9f602496dd4",
+      "calls": "897b2caacb94f667de1053abe985b100dc2d8c77e9ba3b6fa638dcd1b1b2ee7b",
+      "calls_schema": "3"
+    },
+    {
+      "tag": "0.3.1+26.4.1-26.70",
+      "commit": "07c5eb107981e8d8128d55bffa96ed9d1b480b6d",
+      "commit_date": "2026-12-25T22:45:50+03:00",
+      "sha256": "cd75f05e91baeed31cbaff47c559b225d5fe478a3b918441e5b7f3dbefd833b6",
+      "calls": "002e3367fe6db5848575ddaf402cda9744b35c731646b2c6cbfc7aac5d60cf08",
+      "calls_schema": "3"
+    }
+  ],
+  "log": [
+    {
+      "commit": "677b03a1ce5240091b2d96058a5705195e069ab7",
+      "date": "2026-12-23",
+      "subject": "fix(wasm): avoid double deletion of guest-owned resources (#4641)",
+      "report": null
+    },
+    {
+      "commit": "dfee23ca5bd7363f662c1b341cd978cd7a6435bf",
+      "date": "2026-12-23",
+      "subject": "feat(console): Add ASCII art that was wanted in a poll (#5349)",
+      "report": "diffs/master/2026-12-23-dfee23ca5-pr5349.md"
+    },
+    {
+      "commit": "37c8488d31bf90a7d76aa543a43acdea3b88549e",
+      "date": "2026-12-23",
+      "subject": "fix(block): match vanilla brushing for suspicious sand and gravel (#5347)",
+      "report": "diffs/master/2026-12-23-37c8488d3-pr5347.md"
+    },
+    {
+      "commit": "67a5f7408ebb43da3e7695bf2e9dbd81e1a73f3a",
+      "date": "2026-12-23",
+      "subject": "fix(datapack): join mcfunction lines ending in backslash (#4795)",
+      "report": null
+    },
+    {
+      "commit": "e3d25c537429768a80792adafcd78eda5d4b76cd",
+      "date": "2026-12-24",
+      "subject": "fix(nbt): propagate serialization errors to prevent truncated saves (#5359)",
+      "report": null
+    },
+    {
+      "commit": "219fb1a1c13c2cee505748389e6d6247a685f462",
+      "date": "2026-12-24",
+      "subject": "fix(world): retry failed region flushes when chunk hashes match (#5360)",
+      "report": null
+    },
+    {
+      "commit": "00a490d2123b1897c12f51d69752f1cfd8821b5f",
+      "date": "2026-12-24",
+      "subject": "fix(block): match vanilla shelf interactions and powered connections (#5356)",
+      "report": "diffs/master/2026-12-24-00a490d21-pr5356.md"
+    },
+    {
+      "commit": "949954bda795bf3048ec4ae23f7a79bf328e91a0",
+      "date": "2026-12-24",
+      "subject": "perf(entity): skip the vehicle lock for entities that aren't riding (#5084)",
+      "report": null
+    },
+    {
+      "commit": "698f845fc5d3da4be176bd2304693865aae012fb",
+      "date": "2026-12-24",
+      "subject": "fix(world): send block events to players within 64 blocks (#5339)",
+      "report": null
+    },
+    {
+      "commit": "df87ae55a7dd10f35125db3e6f82508ce08f5497",
+      "date": "2026-12-24",
+      "subject": "refactor(world): move cold World methods out of mod.rs (move-only, part 2) (#5342)",
+      "report": "diffs/master/2026-12-24-df87ae55a-pr5342.md"
+    },
+    {
+      "commit": "a8c53eb2b9196e78d009722a5d54318fc53158da",
+      "date": "2026-12-24",
+      "subject": "fix(block): match vanilla chiseled bookshelf interactions and storage (#5363)",
+      "report": "diffs/master/2026-12-24-a8c53eb2b-pr5363.md"
+    },
+    {
+      "commit": "32965c5c382e3e857680607b77b3b552356e7d04",
+      "date": "2026-12-24",
+      "subject": "fix(command): keep the namespace in template names for /place template (#5316)",
+      "report": null
+    },
+    {
+      "commit": "418af10010dbaf8826ce46c90b9c00f5cd25407c",
+      "date": "2026-12-24",
+      "subject": "fix(entity): a passenger's chunk view follows its vehicle (#4826)",
+      "report": null
+    },
+    {
+      "commit": "0d3e25ce7c7fe9b3ac679fc4ae4e1f14392f6c28",
+      "date": "2026-12-24",
+      "subject": "fix(world): send the new world's clock when a player changes world (#4952)",
+      "report": null
+    },
+    {
+      "commit": "d75f02e0710aed8e00dcb5982657b5249bdb1f44",
+      "date": "2026-12-24",
+      "subject": "fix(ai): treat open doors as open when pathfinding (#5367)",
+      "report": null
+    },
+    {
+      "commit": "2abfd3266a6f3f47ec55e1a51ec09024f5e3c10a",
+      "date": "2026-12-24",
+      "subject": "fix(tests): prevent worker leaks and improve test performance (#5346)",
+      "report": null
+    },
+    {
+      "commit": "33496e980777b9b5b59f5448efd67df10a15e467",
+      "date": "2026-12-24",
+      "subject": "refactor(world): move more World methods out of mod.rs and split explosion.rs (move-only, part 3) (#5365)",
+      "report": "diffs/master/2026-12-24-33496e980-pr5365.md"
+    },
+    {
+      "commit": "afed23d0423d302c74d1992d3b7215412b0ec9ef",
+      "date": "2026-12-24",
+      "subject": "feat(scoreboard): Java scoreboard parity (#4962)",
+      "report": "diffs/master/2026-12-24-afed23d04-pr4962.md"
+    },
+    {
+      "commit": "c61deff10fb213c108d61c22c55c8946ec143215",
+      "date": "2026-12-24",
+      "subject": "fix: prepare pumpkin for Rust 1.101 (#4743)",
+      "report": null
+    },
+    {
+      "commit": "7885fe15faa4290510153275b1c7905e51785566",
+      "date": "2026-12-25",
+      "subject": "fix(block): restore potent sulfur geysers and natural pool generation (#5387)",
+      "report": "diffs/master/2026-12-25-7885fe15f-pr5387.md"
+    },
+    {
+      "commit": "b34b04f1985288b6f6fd5977ebf9727a94951d5a",
+      "date": "2026-12-25",
+      "subject": "test(world): extract the pending post-processing save assertion (#5391)",
+      "report": null
+    },
+    {
+      "commit": "731287dd6026db5f6c08bdb7b02aa05897bc4307",
+      "date": "2026-12-24",
+      "subject": "fix: prevent crash when a command block runs a plugin command (#5389)",
+      "report": null
+    },
+    {
+      "commit": "c15888cd323d69f0d13fc3bc187ed555de8e8fb7",
+      "date": "2026-12-25",
+      "subject": "fix(block): match vanilla decorated pot interactions and drops (#5384)",
+      "report": "diffs/master/2026-12-25-c15888cd3-pr5384.md"
+    },
+    {
+      "commit": "7d077c2593a42659cb0e5dc56363361a9ce7c86b",
+      "date": "2026-12-25",
+      "subject": "fix(world): prevent chunk status case mismatch from overwriting chunk (#5038)",
+      "report": null
+    },
+    {
+      "commit": "42a854d0f40638d61a191a1e5832da9c6c67254a",
+      "date": "2026-12-25",
+      "subject": "fix(plugins): Undo WIT breakage from Java 26.4.1 (#5294)",
+      "report": "diffs/master/2026-12-25-42a854d0f-pr5294.md"
+    },
+    {
+      "commit": "8d6eb2b01cae203da47e3c519f059db3aa115f41",
+      "date": "2026-12-25",
+      "subject": "fix(world): preserve hardcore settings, version history and game time in level.dat (#5399)",
+      "report": null
+    },
+    {
+      "commit": "dfd6efc20a6cf6a47c884fed0cdd10fc5d8dcef2",
+      "date": "2026-12-25",
+      "subject": "fix(net): keep partly read packets when a keep-alive is due (#5397)",
+      "report": null
+    },
+    {
+      "commit": "62194d0e02a43a3cc23e04fe4c90bf67f72951cc",
+      "date": "2026-12-25",
+      "subject": "fix(net): clean up stalled Java joins (#5072)",
+      "report": null
+    },
+    {
+      "commit": "87cc42ad5031651bcb2775b4c181e25f38b39b27",
+      "date": "2026-12-25",
+      "subject": "chore(release): bump version to 0.3.1+26.4.1-26.70 (#5400)",
+      "report": null
+    },
+    {
+      "commit": "e4ed72ac2b78e64d7e15186652e1f4e14df6a58c",
+      "date": "2026-12-25",
+      "subject": "feat(plugin): generate the v0.2 plugin API with the API compiler (#5138)",
+      "report": "diffs/master/2026-12-25-e4ed72ac2-pr5138.md"
+    },
+    {
+      "commit": "07c5eb107981e8d8128d55bffa96ed9d1b480b6d",
+      "date": "2026-12-25",
+      "subject": "docs(api-compiler): link to the plugin API guide from the README (#5403)",
+      "report": null
+    },
+    {
+      "commit": "0ff390e77ccb386b0da099edae7a7374d5e02f05",
+      "date": "2026-12-25",
+      "subject": "fix(codegen): fail on rustfmt errors and generated files without a generator (#5393)",
+      "report": null
+    },
+    {
+      "commit": "42d29bf371804b0165c5bae27a08619187546846",
+      "date": "2026-12-26",
+      "subject": "fix(codegen): repair the full run and drop the duplicate status effects (#5408)",
+      "report": "diffs/master/2026-12-26-42d29bf37-pr5408.md"
+    },
+    {
+      "commit": "f8e2560b0a24e83ac6c10157b78bcd2c44784673",
+      "date": "2026-12-26",
+      "subject": "fix(block): respect Creaking Heart state when registering tickers (#5431)",
+      "report": null
+    },
+    {
+      "commit": "7a8734e1bfb2aeb94f0c0cdfd4fe6bf9936a1144",
+      "date": "2026-12-26",
+      "subject": "fix(block): match vanilla vault activation, key use and reward ejection (#5414)",
+      "report": "diffs/master/2026-12-26-7a8734e1b-pr5414.md"
+    },
+    {
+      "commit": "7e06dabc26eec3233cf2480e1c54fbecb8078135",
+      "date": "2026-12-27",
+      "subject": "fix(bedrock): cap a reassembled NetherNet packet at the maximum packet size (#4001)",
+      "report": null
+    },
+    {
+      "commit": "eae1b0fc1645fda61bf5e9395cc0019670e8b7f5",
+      "date": "2026-12-27",
+      "subject": "fix(net): resend the used hand slot when a block placement is refused (#5401)",
+      "report": null
+    },
+    {
+      "commit": "c84377fd9156f0d03c0db45d516d01e685f31307",
+      "date": "2026-12-27",
+      "subject": "fix(util): match vanilla position seeds when the X product overflows (#5063)",
+      "report": null
+    },
+    {
+      "commit": "895ac5933636732ec2703b3a68a6920273f536a6",
+      "date": "2026-12-27",
+      "subject": "test(entity): make the goat ram GameTest deterministic (#5457)",
+      "report": null
+    },
+    {
+      "commit": "b0934cc2129a7016225e7852aab34c729d4f54a9",
+      "date": "2026-12-27",
+      "subject": "feat(translation): add Bulgarian translation (#5456)",
+      "report": null
+    },
+    {
+      "commit": "ecc07101cd10d38aa9b6e303f0c3924eca0298fa",
+      "date": "2026-12-27",
+      "subject": "fix: match vanilla map player icon rotation (#5404)",
+      "report": null
+    },
+    {
+      "commit": "3b66305cba108afc7b260db602798038ad6d7612",
+      "date": "2026-12-28",
+      "subject": "fix(block): match vanilla sculk spread, vibration handling and shrieker activation (#5444)",
+      "report": "diffs/master/2026-12-28-3b66305cb-pr5444.md"
+    },
+    {
+      "commit": "cfe644483a030140832c6e6812d5942319f71b3d",
+      "date": "2026-12-28",
+      "subject": "feat(data): resolve data pack tags like vanilla and use them everywhere (#5005)",
+      "report": "diffs/master/2026-12-28-cfe644483-pr5005.md"
+    },
+    {
+      "commit": "423b0305ff8a98a12be06de0f1744573990ff83b",
+      "date": "2026-12-29",
+      "subject": "fix(portal): match vanilla nether portal creation and linking (#5407)",
+      "report": "diffs/master/2026-12-29-423b0305f-pr5407.md"
+    },
+    {
+      "commit": "f12cc9debad1e55d3170628dd83a45597e99ec6a",
+      "date": "2026-12-29",
+      "subject": "feat(scheduler): separate simulation and background work (#5105)",
+      "report": null
+    },
+    {
+      "commit": "9afcc6979f7af976b899eaf2afbcd683b308a61a",
+      "date": "2026-12-29",
+      "subject": "feat(scheduler): add region scheduling and ownership (#5106)",
+      "report": null
+    },
+    {
+      "commit": "e1490861eb64ab810d83da8ffa52708dcada12c5",
+      "date": "2026-12-29",
+      "subject": "feat(scheduler): coordinate operations across multiple regions (#5108)",
+      "report": null
+    },
+    {
+      "commit": "acea22ce9bab716cbf393bc7f2c9ca3ec1f13edf",
+      "date": "2026-12-29",
+      "subject": "feat(world): group loaded chunks and entities into regions (#5109)",
+      "report": null
+    },
+    {
+      "commit": "3e943c1b965b5004ce2dfeb35d20ce8eea9bd3df",
+      "date": "2026-12-29",
+      "subject": "feat(world): coordinate generator changes during chunk generation (#5110)",
+      "report": null
+    },
+    {
+      "commit": "66a67f3e78b1eeb9ec2c2ca0ee9ff4d7aae7deb9",
+      "date": "2026-12-29",
+      "subject": "feat(world): route world operations through their owning regions (#5112)",
+      "report": "diffs/master/2026-12-29-66a67f3e7-pr5112.md"
+    },
+    {
+      "commit": "d3bad7972f243af81856815dc53acedf83ada697",
+      "date": "2026-12-29",
+      "subject": "fix(world): preserve entity data across chunk saves and unloads (#5114)",
+      "report": "diffs/master/2026-12-29-d3bad7972-pr5114.md"
+    },
+    {
+      "commit": "99a2b0ec0a8d79cdcde53285101151a2e9cc0d5f",
+      "date": "2026-12-29",
+      "subject": "feat(world): collect and process chunk ticks by region (#5117)",
+      "report": null
+    },
+    {
+      "commit": "ac5f7a20bb70b20d666bc4de0166f8d03a7f1e38",
+      "date": "2026-12-30",
+      "subject": "feat(world): distribute weather and spawning across regions (#5137)",
+      "report": null
+    },
+    {
+      "commit": "298435c666329d7d0673f5499a05130ed26b9604",
+      "date": "2026-12-30",
+      "subject": "fix(world): correct structure placement seed argument order (#5503)",
+      "report": null
+    },
+    {
+      "commit": "53dcc324d333a0174747c87e2173a389c96a56b9",
+      "date": "2026-12-30",
+      "subject": "perf(entity): reduce repeated work in mob goals and damage checks (#5139)",
+      "report": "diffs/master/2026-12-30-53dcc324d-pr5139.md"
+    },
+    {
+      "commit": "e6d4e152d6aedc0a7cb6be0a9de82b8456d5d14e",
+      "date": "2026-12-30",
+      "subject": "feat(player): process player input and ticks within regions (#5140)",
+      "report": "diffs/master/2026-12-30-e6d4e152d-pr5140.md"
+    },
+    {
+      "commit": "ea4e950b4bb3262b30b5ba99bb7394849fa43ccc",
+      "date": "2026-12-30",
+      "subject": "feat(entity): schedule entity ticks and tracking by region (#5141)",
+      "report": null
+    },
+    {
+      "commit": "21358ef5713348da16f4e9e881d7ce265435fccd",
+      "date": "2026-12-30",
+      "subject": "feat(plugin-runtime): preserve region access across plugin callbacks (#5142)",
+      "report": null
+    },
+    {
+      "commit": "b2e8a2134fb63752a0934a12db7e35839d38e3b6",
+      "date": "2026-12-30",
+      "subject": "feat(server): allow regions to tick independently (#5144)",
+      "report": "diffs/master/2026-12-30-b2e8a2134-pr5144.md"
+    },
+    {
+      "commit": "2f62fae8afeaa09bd678f2f8d60be582cd0b3859",
+      "date": "2026-12-30",
+      "subject": "perf(world): scale entity indexing, island planning, tracking and spawning for high player counts (#5509)",
+      "report": "diffs/master/2026-12-30-2f62fae8a-pr5509.md"
+    },
+    {
+      "commit": "bb23c5da35634a17e3a1f23cdb7418c997a94dc3",
+      "date": "2026-12-31",
+      "subject": "feat(nbt): support fixed-width Bedrock NBT and static initializers (#5514)",
+      "report": null
+    },
+    {
+      "commit": "1ee649fb22ae8ee2cc13b8b4c8c457454cd9f6d0",
+      "date": "2027-01-01",
+      "subject": "fix(pumpkin): handle --version and -V startup flags (#5511)",
+      "report": null
+    },
+    {
+      "commit": "1a9dc6e129db1b50616478135275dccb1970555d",
+      "date": "2027-01-01",
+      "subject": "fix(command): replace hardcoded English strings with localization keys in dialog command (#5512)",
+      "report": null
+    },
+    {
+      "commit": "68fd1f24aa32afca0f8bc4913520dafb2bce325f",
+      "date": "2027-01-02",
+      "subject": "perf: fix high-player-count networking, tracking, POI, and scheduler bottlenecks (#5521)",
+      "report": "diffs/master/2027-01-02-68fd1f24a-pr5521.md"
+    },
+    {
+      "commit": "079b0c13ce9ee692ec1c999ce622d84fbd12d1de",
+      "date": "2027-01-02",
+      "subject": "perf(world): make the physics listener check cheaper (#5528)",
+      "report": null
+    },
+    {
+      "commit": "6368ac19c2a32009ba0df277e9927e04926ba03b",
+      "date": "2027-01-02",
+      "subject": "refactor(world): move player code out of mod.rs (move-only, part 4) (#5385)",
+      "report": "diffs/master/2027-01-02-6368ac19c-pr5385.md"
+    },
+    {
+      "commit": "4cba1a9c8fd7ac57777358fc7c279accc48bf98e",
+      "date": "2027-01-02",
+      "subject": "refactor(codegen): share helpers between the registry generators (#5410)",
+      "report": null
+    },
+    {
+      "commit": "7cfef01175f64f73cdebcbb436839a013af4f2dd",
+      "date": "2027-01-02",
+      "subject": "perf(world): flush only changed block entities and look up scheduled-tick chunks once per tick (#5348)",
+      "report": null
+    },
+    {
+      "commit": "6ce0920044e3555649ce978f7a54c128ada437ab",
+      "date": "2027-01-02",
+      "subject": "refactor(world): move block, portal and save code out of mod.rs (#5529)",
+      "report": "diffs/master/2027-01-02-6ce092004-pr5529.md"
+    }
+  ]
+}
