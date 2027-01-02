@@ -1,0 +1,223 @@
+{
+  "schema": 1,
+  "checked_at": 1798917746,
+  "ok": true,
+  "index": {
+    "commit": "6ce0920044e3555649ce978f7a54c128ada437ab",
+    "pumpkin": "6ce0920044e3555649ce978f7a54c128ada437ab",
+    "behind_since": null,
+    "ok": true
+  },
+  "endpoint": {
+    "url": "https://pumpkin-call.duckdns.org/v1",
+    "ok": true,
+    "launched": true,
+    "since": 1798575767,
+    "failed": [],
+    "latency_ms": 549,
+    "tools_hash": "d474115a1a8205b1b046be029aae5a702555a97a47f21dc47ffcc939962cb9a3",
+    "answers": {
+      "same": 20,
+      "asked": 20
+    },
+    "server": {
+      "version": "0.1.0",
+      "started_at": 1798181538,
+      "calls": 17017
+    },
+    "days": [
+      {
+        "day": "2026-12-24",
+        "checks": 68,
+        "passed": 68
+      },
+      {
+        "day": "2026-12-25",
+        "checks": 100,
+        "passed": 100
+      },
+      {
+        "day": "2026-12-26",
+        "checks": 101,
+        "passed": 101
+      },
+      {
+        "day": "2026-12-27",
+        "checks": 100,
+        "passed": 100
+      },
+      {
+        "day": "2026-12-28",
+        "checks": 99,
+        "passed": 99
+      },
+      {
+        "day": "2026-12-29",
+        "checks": 100,
+        "passed": 99
+      },
+      {
+        "day": "2026-12-30",
+        "checks": 100,
+        "passed": 100
+      },
+      {
+        "day": "2026-12-31",
+        "checks": 100,
+        "passed": 100
+      },
+      {
+        "day": "2027-01-01",
+        "checks": 99,
+        "passed": 99
+      },
+      {
+        "day": "2027-01-02",
+        "checks": 81,
+        "passed": 81
+      }
+    ]
+  },
+  "runs": [
+    {
+      "conclusion": "success",
+      "id": 53345796754,
+      "number": 996,
+      "started_at": "2027-01-02T19:22:02Z",
+      "workflow": "Index"
+    },
+    {
+      "conclusion": "success",
+      "id": 53344028231,
+      "number": 982,
+      "started_at": "2027-01-02T19:07:22Z",
+      "workflow": "Probe"
+    },
+    {
+      "conclusion": "success",
+      "id": 53344025941,
+      "number": 995,
+      "started_at": "2027-01-02T19:07:21Z",
+      "workflow": "Index"
+    },
+    {
+      "conclusion": "success",
+      "id": 53342235191,
+      "number": 981,
+      "started_at": "2027-01-02T18:52:28Z",
+      "workflow": "Probe"
+    },
+    {
+      "conclusion": "success",
+      "id": 53342233187,
+      "number": 994,
+      "started_at": "2027-01-02T18:52:27Z",
+      "workflow": "Index"
+    },
+    {
+      "conclusion": "success",
+      "id": 53340447495,
+      "number": 980,
+      "started_at": "2027-01-02T18:37:33Z",
+      "workflow": "Probe"
+    },
+    {
+      "conclusion": "success",
+      "id": 53340445385,
+      "number": 993,
+      "started_at": "2027-01-02T18:37:32Z",
+      "workflow": "Index"
+    },
+    {
+      "conclusion": "success",
+      "id": 53338560472,
+      "number": 979,
+      "started_at": "2027-01-02T18:22:11Z",
+      "workflow": "Probe"
+    },
+    {
+      "conclusion": "success",
+      "id": 53338558067,
+      "number": 992,
+      "started_at": "2027-01-02T18:22:10Z",
+      "workflow": "Index"
+    },
+    {
+      "conclusion": "success",
+      "id": 53336724937,
+      "number": 978,
+      "started_at": "2027-01-02T18:07:30Z",
+      "workflow": "Probe"
+    },
+    {
+      "conclusion": "success",
+      "id": 53336722565,
+      "number": 991,
+      "started_at": "2027-01-02T18:07:28Z",
+      "workflow": "Index"
+    },
+    {
+      "conclusion": "success",
+      "id": 53334921346,
+      "number": 977,
+      "started_at": "2027-01-02T17:52:28Z",
+      "workflow": "Probe"
+    },
+    {
+      "conclusion": "success",
+      "id": 53334918838,
+      "number": 990,
+      "started_at": "2027-01-02T17:52:26Z",
+      "workflow": "Index"
+    },
+    {
+      "conclusion": "success",
+      "id": 53333139761,
+      "number": 976,
+      "started_at": "2027-01-02T17:37:25Z",
+      "workflow": "Probe"
+    },
+    {
+      "conclusion": "success",
+      "id": 53333137741,
+      "number": 989,
+      "started_at": "2027-01-02T17:37:24Z",
+      "workflow": "Index"
+    },
+    {
+      "conclusion": "success",
+      "id": 53331317703,
+      "number": 975,
+      "started_at": "2027-01-02T17:22:23Z",
+      "workflow": "Probe"
+    },
+    {
+      "conclusion": "success",
+      "id": 53331315333,
+      "number": 988,
+      "started_at": "2027-01-02T17:22:22Z",
+      "workflow": "Index"
+    },
+    {
+      "conclusion": "success",
+      "id": 53329492157,
+      "number": 974,
+      "started_at": "2027-01-02T17:07:30Z",
+      "workflow": "Probe"
+    },
+    {
+      "conclusion": "success",
+      "id": 53329489632,
+      "number": 987,
+      "started_at": "2027-01-02T17:07:29Z",
+      "workflow": "Index"
+    },
+    {
+      "conclusion": "success",
+      "id": 53327640354,
+      "number": 973,
+      "started_at": "2027-01-02T16:52:13Z",
+      "workflow": "Probe"
+    }
+  ]
+}
